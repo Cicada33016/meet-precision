@@ -1,0 +1,1025 @@
+/* ============================================================
+   CAPABILITIES SECTION — Refined & Simplified Architecture
+   Strict parity with target visual reference:
+   - 2-Column Desktop Layout: Left Editorial + Center Featured Specimen
+   - Clean 3-Annotation Technical System (Complex Geometries, Tolerance, Materials)
+   - Unified Bottom Controls: 3 Capability Selector Cards + 3-Column Specifications Row
+   - Clean Editorial Footer: "BUILT FOR A HIGHER TOMORROW" & "SWIPE OR SCROLL"
+   - True 100svh Mobile Fitting with 0 Clutter and 0 Overflow
+   ============================================================ */
+
+/* ── Section Container ── */
+.capabilities {
+  position: relative;
+  background: var(--color-bg, #F5F2ED);
+  min-height: 100vh;
+  height: 100vh;
+  max-height: 100vh;
+  overflow: hidden;
+  scroll-margin-top: var(--header-height, 80px);
+  touch-action: pan-y;
+}
+
+.capContainer {
+  position: relative;
+  width: 100%;
+  max-width: 1680px;
+  height: 100%;
+  max-height: 100vh;
+  margin: 0 auto;
+  padding: calc(var(--header-height, 80px) + clamp(6px, 1.2vh, 16px)) clamp(28px, 4vw, 72px) clamp(12px, 1.6vh, 22px);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-sizing: border-box;
+  touch-action: pan-y;
+}
+
+/* ── Top Utility & Identity Header ── */
+.topHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  z-index: 10;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.topLeft {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.eyebrowNum {
+  font-family: var(--font-primary, 'Inter', sans-serif);
+  font-size: 13px;
+  font-weight: 700;
+  color: #111111;
+  letter-spacing: -0.01em;
+}
+
+.eyebrowLine {
+  width: 28px;
+  height: 1px;
+  background: rgba(26, 26, 26, 0.35);
+}
+
+.eyebrowText {
+  font-family: var(--font-primary, 'Inter', sans-serif);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #111111;
+}
+
+.topRight {
+  display: flex;
+  align-items: center;
+}
+
+.topTagline {
+  font-family: var(--font-primary, 'Inter', sans-serif);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #7A7570;
+}
+
+/* ── Main Stage (2 Columns: Editorial Left + Featured Specimen Center/Right) ── */
+.mainStage {
+  display: grid;
+  grid-template-columns: minmax(360px, 42%) minmax(460px, 58%);
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  margin: clamp(4px, 1vh, 12px) 0;
+  box-sizing: border-box;
+  overflow: visible;
+  touch-action: pan-y;
+}
+
+/* ── Column 1: Left Editorial Block ── */
+.editorialCol {
+  position: relative;
+  z-index: 5;
+  max-width: 520px;
+  height: 100%;
+  max-height: 52vh;
+  display: flex;
+  align-items: center;
+}
+
+.editorialStateWrapper {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.editorialState {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.editorialStateActive {
+  pointer-events: auto;
+  opacity: 1;
+}
+
+.maskEnvelope {
+  overflow: hidden;
+  position: relative;
+}
+
+.subEyebrow {
+  display: inline-block;
+  font-family: var(--font-primary, 'Inter', sans-serif);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: #6B6560;
+  text-transform: uppercase;
+  margin-bottom: clamp(6px, 1.2vh, 12px);
+  will-change: transform;
+}
+
+.headline {
+  font-family: var(--font-primary, 'Inter', sans-serif);
+  font-size: clamp(2.6rem, 4vw, 4.4rem);
+  font-weight: 900;
+  line-height: 0.92;
+  letter-spacing: -0.04em;
+  color: #111111;
+  margin: 0 0 clamp(8px, 1.4vh, 14px) 0;
+}
+
+.headlineLine {
+  display: block;
+  white-space: nowrap;
+  will-change: transform;
+}
+
+.statement {
+  font-family: var(--font-display, 'Playfair Display', Georgia, serif);
+  font-style: italic;
+  font-size: clamp(1.4rem, 2vw, 2.05rem);
+  font-weight: 400;
+  line-height: 1.15;
+  color: #111111;
+  margin: 0 0 clamp(10px, 1.5vh, 16px) 0;
+  white-space: pre-line;
+  will-change: transform;
+}
+
+.description {
+  font-family: var(--font-primary, 'Inter', sans-serif);
+  font-size: clamp(12.5px, 0.9vw, 14px);
+  line-height: 1.6;
+  color: #6B6560;
+  max-width: 360px;
+  margin: 0 0 clamp(14px, 2vh, 22px) 0;
+  will-change: transform;
+}
+
+/* Feature Icons Row */
+.iconPillsRow {
+  display: flex;
+  align-items: center;
+  gap: clamp(14px, 1.6vw, 24px);
+  will-change: transform;
+}
+
+.iconPillItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-primary, 'Inter', sans-serif);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #1A1A1A;
+  text-transform: uppercase;
+}
+
+.iconPillSvg {
+  color: #1A1A1A;
+  flex-shrink: 0;
+}
+
+/* ── Column 2: Central Hero Specimen Stage ── */
+.centralStage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: visible;
+}
+
+.stagePerspectiveWrapper {
+  perspective: 1200px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+}
+
+.componentWrapper {
+  position: relative;
+  width: clamp(380px, 38vw, 540px);
+  aspect-ratio: 1;
+  max-height: 54vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+}
+
+.specimenStage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+}
+
+/* ── Dedicated Physical Studio Shadow System ── */
+.studioShadowGroup {
+  position: absolute;
+  bottom: 8%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 84%;
+  height: 36px;
+  pointer-events: none;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+}
+
+.studioGroundShadow {
+  position: absolute;
+  width: 100%;
+  height: 38px;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(28, 24, 20, 0.22) 0%,
+    rgba(28, 24, 20, 0.12) 35%,
+    rgba(28, 24, 20, 0.03) 60%,
+    transparent 78%
+  );
+  filter: blur(14px);
+  transform: translateY(6px);
+}
+
+.studioContactShadow {
+  position: absolute;
+  width: 68%;
+  height: 12px;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(18, 16, 14, 0.48) 0%,
+    rgba(18, 16, 14, 0.26) 38%,
+    rgba(18, 16, 14, 0.08) 65%,
+    transparent 82%
+  );
+  filter: blur(3.5px);
+  transform: translateY(2px);
+}
+
+/* Subtle Orbital CAD Arcs behind Component */
+.orbitalArcsSvg {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Hero Specimen Image */
+.heroComponentImg {
+  position: absolute;
+  width: 90%;
+  height: 90%;
+  object-fit: contain;
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transform-origin: center center;
+  z-index: 2;
+  filter: drop-shadow(0 14px 24px rgba(28, 24, 20, 0.05));
+}
+
+/* ── Technical Specimen Annotations (Reference Parity) ── */
+.specimenAnnotations {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+  display: block;
+}
+
+.annoComplex {
+  position: absolute;
+  top: 14%;
+  right: 6%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.annoText {
+  font-family: var(--font-primary, 'Inter', sans-serif);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #111111;
+  text-transform: uppercase;
+  line-height: 1.3;
+}
+
+.annoLeaderLine {
+  width: 24px;
+  height: 1px;
+  background: rgba(26, 26, 26, 0.45);
+  margin-top: 4px;
+  transform-origin: left center;
+}
+
+.annoReticleDot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #111111;
+  border: 1px solid rgba(255, 255, 255, 0.8);
+}
+
+.annoTolerance {
+  position: absolute;
+  bottom: 22%;
+  left: 6%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.annoToleranceText {
+  display: flex;
+  flex-direction: column;
+}
+
+.annoVal {
+  font-family: var(--font-primary, 'Inter', sans-serif);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #111111;
+}
+
+.annoKey {
+  font-family: var(--font-primary, 'Inter', sans-serif);
+  font-size: 8px;
+  font-weight: 750;
+  letter-spacing: 0.16em;
+  color: #7A7570;
+  text-transform: uppercase;
+}
+
+.annoMaterials {
+  position: absolute;
+  bottom: 20%;
+  right: 6%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ── BOTTOM CONTROLS AREA (Cards on Left + Specifications on Right) ── */
+.bottomControlsArea {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  flex-shrink: 0;
+  margin-top: clamp(8px, 1.4vh, 18px);
+  margin-bottom: clamp(6px, 1.2vh, 14px);
+  position: relative;
+  z-index: 10;
+}
+
+/* 3 Capability Selector Cards */
+.bottomCardsStripWrapper {
+  display: flex;
+  align-items: center;
+}
+
+.bottomCardsGrid {
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 1.2vw, 16px);
+}
+
+.bottomCard {
+  width: clamp(155px, 13vw, 195px);
+  padding: 10px 14px;
+  background: #EBE8E2;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 5px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  transition: all 0.25s ease;
+}
+
+.bottomCard:hover {
+  background: #E3DFD8;
+  border-color: rgba(0, 0, 0, 0.14);
+}
+
+.cardContentLeft {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cardNum {
+  font-family: var(--font-primary, 'Inter', sans-serif);
+  font-size: 11px;
+  font-weight: 900;
+  color: #111111;
+  line-height: 1;
+}
+
+.cardTitle {
+  font-family: var(--font-primary, 'Inter', sans-serif);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #111111;
+  text-transform: uppercase;
+  line-height: 1.2;
+}
+
+.cardContentRight {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.cardThumbWrapper {
+  width: 36px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  overflow: hidden;
+}
+
+.cardThumbImg {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.cardArrowCircle {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(26, 26, 26, 0.6);
+  color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  transition: transform 0.25s ease, background 0.25s ease;
+}
+
+.bottomCard:hover .cardArrowCircle {
+  transform: translateX(2px);
+  background: #111111;
+}
+
+/* Active Card State (Dark background) */
+.bottomCardActive {
+  background: #0E1013 !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2) !important;
+}
+
+.bottomCardActive .cardNum {
+  color: #FFFFFF !important;
+}
+
+.bottomCardActive .cardTitle {
+  color: #FFFFFF !important;
+}
+
+.bottomCardActive .cardArrowCircle {
+  background: #000000 !important;
+  border: 1px solid #FFFFFF !important;
+  color: #FFFFFF !important;
+}
+
+/* ── Technical Specifications Row ── */
+.specsRow {
+  display: flex;
+  align-items: center;
+  gap: clamp(16px, 2.2vw, 36px);
+}
+
+.specItem {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.specVal {
+  font-family: var(--font-primary, 'Inter', sans-serif);
+  font-size: clamp(12.5px, 1vw, 15px);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #111111;
+  white-space: nowrap;
+}
+
+.specKey {
+  font-family: var(--font-primary, 'Inter', sans-serif);
+  font-size: 8px;
+  font-weight: 750;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #8A8580;
+  white-space: nowrap;
+}
+
+.specDivider {
+  width: 1px;
+  height: 26px;
+  background: rgba(26, 26, 26, 0.18);
+  flex-shrink: 0;
+}
+
+/* ── Lower Brand Signature Footer ── */
+.bottomFooter {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  padding-top: clamp(6px, 1vh, 12px);
+  border-top: 1px solid rgba(26, 26, 26, 0.08);
+  flex-shrink: 0;
+}
+
+.footerBrandLeft {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.footerLine {
+  width: 24px;
+  height: 1px;
+  background: rgba(26, 26, 26, 0.35);
+}
+
+.footerLegalText {
+  font-family: var(--font-primary, 'Inter', sans-serif);
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #8A8580;
+}
+
+.footerMobileHint {
+  display: none;
+}
+
+/* ============================================================
+   RESPONSIVE DESIGN (Laptop, Tablet, Mobile)
+   ============================================================ */
+
+@media (max-width: 1440px) {
+  .headline {
+    font-size: clamp(2.3rem, 3.4vw, 3.6rem);
+  }
+  .statement {
+    font-size: clamp(1.25rem, 1.7vw, 1.7rem);
+  }
+}
+
+@media (max-width: 1024px) {
+  .capContainer {
+    padding: calc(var(--header-height, 80px) + 6px) 24px 12px;
+  }
+  .mainStage {
+    grid-template-columns: 44% 56%;
+  }
+  .componentWrapper {
+    width: 340px;
+  }
+  .bottomCard {
+    width: 145px;
+    padding: 8px 12px;
+  }
+}
+
+/* ------------------------------------------------------------
+   Mobile & Small Viewports (<= 768px):
+   Clean, Art-Directed Layout Matching Reference
+   ------------------------------------------------------------ */
+@media (max-width: 768px) {
+  .capabilities {
+    height: 100svh;
+    min-height: 100svh;
+    max-height: 100svh;
+    background: #FAF8F5;
+    overflow-x: hidden;
+  }
+
+  .capContainer {
+    height: 100svh;
+    min-height: 100svh;
+    max-height: 100svh;
+    padding: calc(var(--header-height, 60px) + 6px) clamp(16px, 4vw, 22px) clamp(8px, 1.2vh, 14px);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0;
+    overflow-x: hidden;
+  }
+
+  .topHeader {
+    margin-bottom: clamp(2px, 0.5vh, 6px);
+  }
+
+  .eyebrowNum {
+    font-size: 10px;
+    font-weight: 800;
+  }
+
+  .eyebrowLine {
+    width: 18px;
+  }
+
+  .eyebrowText {
+    font-size: 9px;
+    letter-spacing: 0.18em;
+  }
+
+  .topTagline {
+    font-size: 7.5px;
+    letter-spacing: 0.14em;
+    max-width: 14ch;
+    line-height: 1.2;
+    text-align: right;
+  }
+
+  /* Main Stage on Mobile: Vertical flow */
+  .mainStage {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    flex: 1;
+    min-height: 0;
+    justify-content: flex-start;
+    gap: 0;
+    margin: 0;
+  }
+
+  .editorialCol {
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    max-height: none;
+    flex-shrink: 0;
+  }
+
+  .editorialState {
+    justify-content: flex-start;
+  }
+
+  .editorialStateWrapper {
+    height: clamp(170px, 23.5vh, 205px);
+  }
+
+  .subEyebrow {
+    font-size: 8.5px;
+    letter-spacing: 0.16em;
+    margin-bottom: clamp(3px, 0.6vh, 6px);
+  }
+
+  .headline {
+    font-size: clamp(1.75rem, 5.8vw, 2.2rem);
+    line-height: 0.94;
+    letter-spacing: -0.04em;
+    margin: 0 0 clamp(7px, 1.2vh, 10px) 0;
+  }
+
+  .statement {
+    font-size: clamp(0.95rem, 3.2vw, 1.2rem);
+    line-height: 1.15;
+    margin: 0 0 clamp(9px, 1.6vh, 14px) 0;
+  }
+
+  .description {
+    font-size: clamp(9.5px, 2.5vw, 10.5px);
+    line-height: 1.45;
+    max-width: 100%;
+    margin: 0 0 clamp(8px, 1.4vh, 12px) 0;
+  }
+
+  .iconPillsRow {
+    gap: clamp(8px, 2.5vw, 14px);
+    margin-bottom: clamp(2px, 0.5vh, 6px);
+  }
+
+  .iconPillItem {
+    font-size: 7.5px;
+    gap: 4px;
+    letter-spacing: 0.10em;
+  }
+
+  .iconPillSvg {
+    width: 11px;
+    height: 11px;
+  }
+
+  /* Central Specimen on Mobile */
+  .centralStage {
+    flex: 1;
+    min-height: 0;
+    margin: 0;
+  }
+
+  .componentWrapper {
+    width: clamp(230px, 68vw, 290px);
+    aspect-ratio: 1.05;
+    max-height: clamp(180px, 29vh, 240px);
+  }
+
+  .studioShadowGroup {
+    bottom: 4%;
+    height: 24px;
+  }
+
+  .studioGroundShadow {
+    height: 26px;
+    filter: blur(10px);
+  }
+
+  .studioContactShadow {
+    height: 8px;
+    filter: blur(3px);
+  }
+
+  .annoComplex {
+    top: 8%;
+    right: 3%;
+  }
+
+  .annoText {
+    font-size: 7px;
+  }
+
+  .annoTolerance {
+    bottom: 16%;
+    left: 3%;
+    gap: 5px;
+  }
+
+  .annoVal {
+    font-size: 7.5px;
+  }
+
+  .annoKey {
+    font-size: 6.5px;
+  }
+
+  .annoMaterials {
+    bottom: 14%;
+    right: 3%;
+    gap: 5px;
+  }
+
+  /* Bottom Controls on Mobile: Specs Row on top, 3 Cards below */
+  .bottomControlsArea {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    margin-top: auto;
+    margin-bottom: clamp(4px, 0.8vh, 8px);
+    gap: 0;
+  }
+
+  .specsRow {
+    order: 1;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr auto 1fr;
+    align-items: center;
+    justify-items: center;
+    width: 100%;
+    max-width: 340px;
+    margin: 0 auto clamp(6px, 1vh, 10px) auto;
+  }
+
+  .specItem {
+    align-items: center;
+    text-align: center;
+  }
+
+  .specVal {
+    font-size: clamp(10.5px, 2.8vw, 12px);
+  }
+
+  .specKey {
+    font-size: 7px;
+    margin-top: 1px;
+  }
+
+  .specDivider {
+    height: 16px;
+  }
+
+  .bottomCardsStripWrapper {
+    order: 2;
+    width: 100%;
+  }
+
+  .bottomCardsGrid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: clamp(5px, 1.5vw, 8px);
+    width: 100%;
+  }
+
+  .bottomCard {
+    width: 100%;
+    padding: 6px 7px;
+    border-radius: 4px;
+    gap: 4px;
+  }
+
+  .cardNum {
+    font-size: 10px;
+  }
+
+  .cardTitle {
+    font-size: 7px;
+    letter-spacing: 0.04em;
+  }
+
+  .cardThumbWrapper {
+    width: 28px;
+    height: 20px;
+  }
+
+  .cardArrowCircle {
+    width: 15px;
+    height: 15px;
+    font-size: 7.5px;
+  }
+
+  /* Bottom Footer on Mobile */
+  .bottomFooter {
+    padding-top: clamp(4px, 0.8vh, 8px);
+  }
+
+  .footerLegalText {
+    font-size: 7.5px;
+    letter-spacing: 0.14em;
+  }
+
+  .footerMobileHint {
+    display: block;
+    font-family: var(--font-primary, 'Inter', sans-serif);
+    font-size: 7px;
+    font-weight: 750;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #8A8580;
+  }
+}
+
+/* ------------------------------------------------------------
+   Ultra-Narrow Screens (<= 360px)
+   ------------------------------------------------------------ */
+@media (max-width: 360px) {
+  .capContainer {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .editorialState {
+    justify-content: flex-start;
+  }
+
+  .editorialStateWrapper {
+    height: clamp(152px, 27vh, 172px);
+  }
+
+  .subEyebrow {
+    margin-bottom: 3px;
+  }
+
+  .headline {
+    font-size: 1.55rem;
+    line-height: 0.94;
+    margin: 0 0 clamp(5px, 1vh, 8px) 0;
+  }
+
+  .statement {
+    font-size: 0.85rem;
+    line-height: 1.15;
+    margin: 0 0 clamp(7px, 1.3vh, 11px) 0;
+  }
+
+  .description {
+    font-size: 8.5px;
+    line-height: 1.35;
+    margin: 0 0 clamp(6px, 1.2vh, 9px) 0;
+  }
+
+  .iconPillsRow {
+    margin-bottom: 2px;
+  }
+
+  .componentWrapper {
+    width: 200px;
+    max-height: clamp(135px, 23vh, 155px);
+  }
+
+  .specVal {
+    font-size: 9.5px;
+  }
+
+  .specKey {
+    font-size: 6px;
+  }
+
+  .cardNum {
+    font-size: 9px;
+  }
+
+  .cardTitle {
+    font-size: 6.5px;
+  }
+
+  .cardThumbWrapper {
+    width: 24px;
+    height: 18px;
+  }
+
+  .cardArrowCircle {
+    width: 13px;
+    height: 13px;
+    font-size: 7px;
+  }
+}
+
+/* Micro Height Viewports */
+@media (max-height: 640px) and (min-width: 769px) {
+  .capContainer {
+    padding-top: calc(var(--header-height, 70px) + 2px);
+    padding-bottom: 6px;
+  }
+  .componentWrapper {
+    max-height: 42vh;
+    width: 320px;
+  }
+  .bottomCard {
+    padding: 6px 10px;
+  }
+}
