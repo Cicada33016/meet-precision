@@ -58,6 +58,7 @@ export default function CTA() {
               <a
                 href={`mailto:${company.email}?subject=Part%20Manufacturing%20Inquiry%20-%20Meet%20Precision`}
                 className={styles.primaryBtn}
+                aria-label="Send an inquiry via email to get a quote"
               >
                 <span>Get a Quote</span>
                 <ArrowRight size={15} className={styles.btnArrow} />
@@ -67,6 +68,7 @@ export default function CTA() {
                 target="_blank"
                 rel="noopener noreferrer"
                 className={styles.waBtn}
+                aria-label="Chat with Meet Precision engineering team on WhatsApp"
               >
                 <WhatsAppIcon size={17} className={styles.waIcon} />
                 <span>WhatsApp Us</span>

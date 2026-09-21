@@ -47,7 +47,7 @@ export const hero = {
 export const stats = [
   {
     icon: "calendar",
-    value: "10",
+    value: "13",
     suffix: "+",
     label: "Years of Experience",
   },
@@ -65,9 +65,9 @@ export const stats = [
   },
   {
     icon: "shield",
-    value: "99.8",
+    value: "100",
     suffix: "%",
-    label: "Quality Consistency",
+    label: "Quality Inspected",
   },
 ];
 
@@ -155,11 +155,11 @@ export const about = {
   eyebrow: "About Us",
   headline: "Built on Precision.\nDriven by People.",
   story: `We are a manufacturing company specialising in CNC and VMC machining, delivering high-quality components for filter parts, valve components, hydraulic manifold components and a wide range of engineering parts as per customer drawings and specifications.`,
-  established: "2013",
+  established: "2011",
   cta: "Contact Us",
   facts: [
-    { icon: "calendar", value: "10+", label: "Years of Expertise" },
-    { icon: "users", value: "50+", label: "Skilled Professionals" },
+    { icon: "calendar", value: "13+", label: "Years of Expertise" },
+    { icon: "users", value: "20+", label: "Experienced Team Members" },
   ],
   whyChoose: {
     eyebrow: "People · Precision · Progress",
@@ -178,7 +178,7 @@ export const about = {
       },
       {
         title: "Client Centric",
-        description: "Trusted by 50+ businesses across India",
+        description: "Trusted by Leading Industrial Equipment Manufacturers across India",
       },
     ],
   },
@@ -205,7 +205,7 @@ export const products = {
       cardTitle: "Hydraulic Manifolds",
       tagline: "High-Pressure Flow Integrity.",
       description:
-        "Engineered with cross-drilled hydraulic galleries, multi-port cavity tooling, and micron-precision flatness for zero-leakage fluid systems.",
+        "Engineered with cross-drilled hydraulic galleries, multi-port cavity tooling, and micron-precision flatness for high-integrity, leak-resistant fluid systems.",
       specs: {
         tolerance: "±0.005 mm",
         machining: "5-AXIS CNC",
@@ -318,7 +318,7 @@ export const products = {
       label: "VALVES",
       title: "Control Valve Bodies",
       cardTitle: "Precision-Bored Valve Bodies",
-      tagline: "Zero-Leakage Precision Flow.",
+      tagline: "High-Integrity Precision Flow.",
       description:
         "Precision-bored valve bodies and metering spools engineered for exact flow coefficients, minimal hysteresis, and severe industrial fluid service.",
       specs: {
@@ -328,7 +328,7 @@ export const products = {
       },
       callout: {
         label: "METERING SPOOL",
-        desc: "Micron-honed spool bore for leak-free flow regulation.",
+        desc: "Micron-honed spool bore for high-integrity flow regulation.",
       },
       features: ["High Pressure", "Tight Tolerance", "Custom Configurations"],
       heroImage: "/images/generated/comp-valves-clean.png",
@@ -380,8 +380,8 @@ export const quality = {
       icon: "tool",
     },
     {
-      title: "Certified Trusted",
-      description: "ISO 9001:2015 certified processes",
+      title: "Quality Standards",
+      description: "Documented SOP & rigorous inspection",
       icon: "target",
     },
     {
@@ -426,7 +426,10 @@ export const footer = {
     { label: "Company", href: "#company" },
     { label: "Contact", href: "#contact" },
   ],
-  legal: [],
+  legal: [
+    { label: "Privacy Policy", href: "/privacy" },
+    { label: "Terms of Service", href: "/terms" },
+  ],
 };
 
 export const navigation = [

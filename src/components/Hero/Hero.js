@@ -55,6 +55,7 @@ export default function Hero() {
           playsInline
           preload="auto"
           aria-hidden="true"
+          tabIndex={-1}
         />
         <div className={styles.bgOverlay} />
       </div>

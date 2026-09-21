@@ -8,15 +8,29 @@
    - True 100svh Mobile Fitting with 0 Clutter and 0 Overflow
    ============================================================ */
 
+.runway {
+  position: relative;
+  width: 100%;
+  height: calc(100vh + 3.5 * 100vh);
+  scroll-margin-top: var(--header-height, 80px);
+}
+
+@media (max-width: 768px) {
+  .runway {
+    height: calc(100vh + 2.5 * 100vh);
+  }
+}
+
 /* ── Section Container ── */
 .capabilities {
-  position: relative;
+  position: sticky;
+  top: 0;
+  width: 100%;
   background: var(--color-bg, #F5F2ED);
   min-height: 100vh;
   height: 100vh;
   max-height: 100vh;
   overflow: hidden;
-  scroll-margin-top: var(--header-height, 80px);
   touch-action: pan-y;
 }
 

@@ -54,6 +54,7 @@ function getReducedMotionServerSnapshot() {
 }
 
 export default function Process() {
+  const runwayRef = useRef(null);
   const sectionRef = useRef(null);
   const fwdVideoRef = useRef(null);
   const revVideoRef = useRef(null);
@@ -65,10 +66,11 @@ export default function Process() {
   );
 
   useEffect(() => {
+    const runway = runwayRef.current;
     const section = sectionRef.current;
     const fwdVideo = fwdVideoRef.current;
     const revVideo = revVideoRef.current;
-    if (!section || !fwdVideo || !revVideo) return;
+    if (!runway || !section || !fwdVideo || !revVideo) return;
 
     /* ================================================================
      *  UTILITIES
@@ -752,16 +754,13 @@ export default function Process() {
           }
         };
 
-        // Pinning with balanced duration (FROZEN FORWARD BASELINE)
+        // Runway-driven scrubbing without artificial pin-spacers
         ScrollTrigger.create({
-          trigger: section,
+          id: 'process',
+          trigger: runway,
           start: 'top top',
-          end: () => `+=${Math.round(window.innerHeight * (isMobile ? 2.6 : 3.4))}`,
-          pin: true,
-          pinSpacing: true,
+          end: 'bottom bottom',
           scrub: 0.3, // FROZEN FORWARD BASELINE
-          anticipatePin: 1,
-          refreshPriority: 2,
           invalidateOnRefresh: true,
           onUpdate: (self) => {
             updateProcessState(self.progress);
@@ -868,12 +867,12 @@ export default function Process() {
   }, [reducedMotion]);
 
   return (
-    <section
-      id="process"
-      className={styles.section}
-      ref={sectionRef}
-      aria-labelledby="process-main-title"
-    >
+    <div id="process" ref={runwayRef} className={styles.runway}>
+      <section
+        className={styles.section}
+        ref={sectionRef}
+        aria-labelledby="process-main-title"
+      >
       {/* ── Layer 1: Right Visual Field containing Dual Forward & Reverse Videos + Environmental Background ── */}
       <div
         className={styles.darkFieldWrapper}
@@ -1179,5 +1178,6 @@ export default function Process() {
         </div>
       </div>
     </section>
+    </div>
   );
 }

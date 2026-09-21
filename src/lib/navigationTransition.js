@@ -159,8 +159,14 @@ class NavigationTransitionController {
         headerClone2.style.background = '#F6F5F2';
         const logoSubs = headerClone2.querySelectorAll('[class*="logoCompany"], [class*="logoPrecision"]');
         logoSubs.forEach(el => el.style.color = '#111111');
+        const logoImgs = headerClone2.querySelectorAll('[class*="logoImg"]');
+        logoImgs.forEach(el => el.style.filter = 'brightness(0)');
+        const logoDividers = headerClone2.querySelectorAll('[class*="logoDivider"]');
+        logoDividers.forEach(el => el.style.backgroundColor = 'rgba(0, 0, 0, 0.18)');
       } else {
         headerClone2.style.background = 'transparent';
+        const logoImgs = headerClone2.querySelectorAll('[class*="logoImg"]');
+        logoImgs.forEach(el => el.style.filter = 'brightness(0) invert(1)');
       }
 
       headerClone2.style.position = 'absolute';

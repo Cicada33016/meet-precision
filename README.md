@@ -1,36 +1,102 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Meet Precision Engineering Works (I) Pvt. Ltd.
+
+Official web platform for Meet Precision Engineering Works (I) Pvt. Ltd., an industrial manufacturing leader specializing in high-precision CNC turning, VMC milling, and precision-engineered metal components.
+
+---
+
+## Technical Stack
+
+- **Framework**: [Next.js](https://nextjs.org/) (App Router, Turbopack)
+- **UI Library**: [React 19](https://react.dev/)
+- **Styling**: Vanilla CSS Modules with custom Design Tokens & [Tailwind CSS](https://tailwindcss.com/)
+- **Animation & Motion**: [GSAP](https://gsap.com/) & ScrollTrigger
+- **Typography**: Inter (Google Fonts via `next/font`)
+- **Video & Media**: High-definition video integration with Git LFS tracking
+
+---
+
+## Project Structure
+
+```
+meet-precision/
+├── public/
+│   ├── images/          # Optimized WebP imagery and MP Logo SVG
+│   └── videos/          # High-definition process videos (Git LFS)
+├── src/
+│   ├── app/             # Next.js App Router (pages, layout, metadata, legal routes)
+│   ├── components/      # Modular UI sections (Hero, About, Capabilities, Process, Products, CTA, Footer)
+│   └── lib/             # Content data, utilities, and navigation controllers
+├── next.config.mjs      # Production security headers and compiler configuration
+└── .env.example         # Canonical environment template
+```
+
+---
 
 ## Getting Started
 
-First, run the development server:
+### Prerequisites
+
+- Node.js 18.18+ or 20+
+- Git & Git LFS (`git lfs install`)
+
+### Installation
+
+```bash
+# Clone the repository
+git clone https://github.com/Cicada33016/meet-precision.git
+cd meet-precision
+
+# Install dependencies
+npm install
+
+# Initialize Git LFS and pull media objects
+git lfs pull
+```
+
+### Local Development
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-You can start editing the page by modifying `app/page.js`. The page auto-updates as you edit the file.
+### Production Build & Linting
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+# Run lint check
+npm run lint
 
-## Learn More
+# Compile optimized production build
+npm run build
 
-To learn more about Next.js, take a look at the following resources:
+# Start production server
+npm run start
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+---
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Environment Configuration
 
-## Deploy on Vercel
+Copy `.env.example` to `.env.local` for local overrides:
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```bash
+cp .env.example .env.local
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `NEXT_PUBLIC_SITE_URL`: Production canonical domain (`https://meetprecision.com`).
+
+---
+
+## Security & Compliance
+
+- **No Secrets in Code**: Environment configuration is strictly managed through deployment variables.
+- **Enterprise Security Headers**: Strict-Transport-Security (HSTS), Content-Security-Policy (CSP), X-Frame-Options (DENY), Cross-Origin policies, and comprehensive Permissions-Policy.
+- **Legal Compliance**: Full privacy policy and terms of service compliant with DPDP Act 2023 and CPA 2019.
+
+---
+
+## License
+
+Proprietary — All rights reserved. &copy; Meet Precision Engineering Works (I) Pvt. Ltd.
+

@@ -15,6 +15,7 @@ const ITEMS = products.items;
 const NUM_ITEMS = ITEMS.length; // 7
 
 export default function Products() {
+  const runwayRef = useRef(null);
   const sectionRef = useRef(null);
   const stageRef = useRef(null);
   const headerBlockRef = useRef(null);
@@ -38,11 +39,6 @@ export default function Products() {
   const macroVideoRef = useRef(null);
 
   const [activeIndex, setActiveIndex] = useState(0);
-  const [isMobile, setIsMobile] = useState(
-    typeof window !== 'undefined'
-      ? window.innerWidth <= 768 || (window.innerHeight <= 550 && window.innerWidth <= 960)
-      : false
-  );
   const activeIndexRef = useRef(0);
 
   /* ── Ensure video plays reliably across all browsers ── */
@@ -54,19 +50,23 @@ export default function Products() {
     }
   }, []);
 
-  /* ── Responsive breakpoint detection (portrait + landscape phone) ── */
+  /* ── Auto-scroll active product selector node into view on touch/mobile ── */
   useEffect(() => {
-    const check = () =>
-      setIsMobile(window.innerWidth <= 768 || (window.innerHeight <= 550 && window.innerWidth <= 960));
-    check();
-    window.addEventListener('resize', check);
-    return () => window.removeEventListener('resize', check);
-  }, []);
+    const node = orbitNodesRef.current[activeIndex];
+    if (node && typeof node.scrollIntoView === 'function') {
+      node.scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+        inline: 'center',
+      });
+    }
+  }, [activeIndex]);
 
   /* ── Master GSAP ScrollTrigger Scrub Timeline (Universal: Desktop + Mobile) ── */
   useEffect(() => {
+    const runway = runwayRef.current;
     const section = sectionRef.current;
-    if (!section) return;
+    if (!runway || !section) return;
 
     const heroParts = heroPartsRef.current.filter(Boolean);
     const callouts = calloutsRef.current.filter(Boolean);
@@ -249,14 +249,11 @@ export default function Products() {
 
       /* ── 3. ScrollTrigger Initialization ── */
       const st = ScrollTrigger.create({
-        trigger: section,
+        id: 'components',
+        trigger: runway,
         start: 'top top',
-        end: () => `+=${Math.round(window.innerHeight * (isMobile ? 3.0 : 4.0))}`,
-        pin: true,
-        pinSpacing: true,
+        end: 'bottom bottom',
         scrub: 0.25,
-        anticipatePin: 1,
-        refreshPriority: 1,
         invalidateOnRefresh: true,
         animation: tl,
         onUpdate: (self) => {
@@ -318,7 +315,7 @@ export default function Products() {
     return () => {
       ctx.revert();
     };
-  }, [isMobile]);
+  }, []);
 
   /* ── Interactive Direct Navigation Handler ── */
   const navigateToComponent = useCallback((targetIndex) => {
@@ -355,12 +352,12 @@ export default function Products() {
   const activeItem = ITEMS[activeIndex];
 
   return (
-    <section
-      id="components"
-      className={styles.productsSection}
-      ref={sectionRef}
-      aria-labelledby="products-headline"
-    >
+    <div id="components" ref={runwayRef} className={styles.runway}>
+      <section
+        className={styles.productsSection}
+        ref={sectionRef}
+        aria-labelledby="products-headline"
+      >
       {/* Background Technical Grid */}
       <div className={styles.gridOverlay} aria-hidden="true" />
 
@@ -373,7 +370,7 @@ export default function Products() {
           {/* Header Block (Top-Left) */}
           <div className={styles.headerBlock} ref={headerBlockRef}>
             <div className={styles.eyebrow}>
-              <span>{products.eyebrow}</span>
+              <span>03 / COMPONENTS</span>
               <span className={styles.eyebrowLine} aria-hidden="true" />
             </div>
             <h2 id="products-headline" className={styles.mainHeadline}>
@@ -506,7 +503,29 @@ export default function Products() {
             </div>
           </div>
 
-          {/* Mobile Dedicated Progress Scrubber & Nav Row */}
+          {/* Far Right Vertical Stepper Indicator */}
+          <div className={styles.stepperColumn} ref={stepperColRef} aria-hidden="true">
+            <div className={styles.stepperList}>
+              {ITEMS.map((item, i) => (
+                <button
+                  key={`stepper-${item.id}`}
+                  type="button"
+                  className={`${styles.stepperItem} ${i === activeIndex ? styles.stepperItemActive : ''}`}
+                  onClick={() => navigateToComponent(i)}
+                  aria-label={`Scroll to component ${item.index}`}
+                >
+                  <span>{item.index}</span>
+                  {i === activeIndex && <span className={styles.stepperDash} />}
+                </button>
+              ))}
+            </div>
+            <div className={styles.stepperScrollHint}>SCROLL THROUGH COMPONENTS</div>
+          </div>
+        </div>
+
+        {/* ── BAND 2: Component Navigation Rail & Mobile Scrubber ── */}
+        <div className={styles.selectorGroup}>
+          {/* Mobile Dedicated Progress Scrubber */}
           <div className={styles.mobileProgressRow} ref={mobileProgressRef}>
             <div className={styles.mobileCounter}>
               <span>{activeItem.index}</span>
@@ -545,100 +564,81 @@ export default function Products() {
             </div>
           </div>
 
-          {/* Far Right Vertical Stepper Indicator */}
-          <div className={styles.stepperColumn} ref={stepperColRef} aria-hidden="true">
-            <div className={styles.stepperList}>
-              {ITEMS.map((item, i) => (
-                <button
-                  key={`stepper-${item.id}`}
-                  type="button"
-                  className={`${styles.stepperItem} ${i === activeIndex ? styles.stepperItemActive : ''}`}
-                  onClick={() => navigateToComponent(i)}
-                  aria-label={`Scroll to component ${item.index}`}
-                >
-                  <span>{item.index}</span>
-                  {i === activeIndex && <span className={styles.stepperDash} />}
-                </button>
-              ))}
+          {/* Component Navigation Rail (Orbit Nodes) */}
+          <div className={styles.orbitNavRow} ref={orbitRowRef}>
+            {/* Deliberate Horizontal Navigation Rail Guide */}
+            <svg
+              className={styles.orbitNavSvgArc}
+              viewBox="0 0 840 2"
+              fill="none"
+              aria-hidden="true"
+            >
+              <line
+                x1="20"
+                y1="1"
+                x2="820"
+                y2="1"
+                className={styles.orbitNavCurve}
+              />
+            </svg>
+
+            {/* Left Arrow Button */}
+            <button
+              type="button"
+              className={styles.orbitArrowBtn}
+              onClick={handlePrev}
+              disabled={activeIndex === 0}
+              aria-label="Previous component"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <polyline points="15 18 9 12 15 6" />
+              </svg>
+            </button>
+
+            {/* 7 Interactive Orbit Nodes */}
+            <div className={styles.orbitNavTrack} role="tablist">
+              {ITEMS.map((item, i) => {
+                const isActive = i === activeIndex;
+                return (
+                  <button
+                    key={`node-${item.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    className={`${styles.orbitNode} ${isActive ? styles.orbitNodeActive : ''}`}
+                    ref={(el) => (orbitNodesRef.current[i] = el)}
+                    onClick={() => navigateToComponent(i)}
+                  >
+                    <div className={styles.orbitThumbnailWrap}>
+                      {isActive && <span className={styles.orbitActiveDot} />}
+                      <Image
+                        src={item.heroImage}
+                        alt={`${item.title} thumbnail`}
+                        className={styles.orbitThumbnail}
+                        width={40}
+                        height={40}
+                      />
+                    </div>
+                    <span className={styles.orbitNodeIndex}>{item.index}</span>
+                    <span className={styles.orbitNodeLabel}>{item.label}</span>
+                  </button>
+                );
+              })}
             </div>
-            <div className={styles.stepperScrollHint}>SCROLL THROUGH COMPONENTS</div>
+
+            {/* Right Arrow Button */}
+            <button
+              type="button"
+              className={styles.orbitArrowBtn}
+              onClick={handleNext}
+              disabled={activeIndex === NUM_ITEMS - 1}
+              aria-label="Next component"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+            </button>
           </div>
-        </div>
-
-        {/* ── BAND 2: Component Navigation Rail (Desktop) ── */}
-        <div className={styles.orbitNavRow} ref={orbitRowRef}>
-          {/* Deliberate Horizontal Navigation Rail Guide */}
-          <svg
-            className={styles.orbitNavSvgArc}
-            viewBox="0 0 840 2"
-            fill="none"
-            aria-hidden="true"
-          >
-            <line
-              x1="20"
-              y1="1"
-              x2="820"
-              y2="1"
-              className={styles.orbitNavCurve}
-            />
-          </svg>
-
-          {/* Left Arrow Button */}
-          <button
-            type="button"
-            className={styles.orbitArrowBtn}
-            onClick={handlePrev}
-            disabled={activeIndex === 0}
-            aria-label="Previous component"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <polyline points="15 18 9 12 15 6" />
-            </svg>
-          </button>
-
-          {/* 7 Interactive Orbit Nodes */}
-          <div className={styles.orbitNavTrack} role="tablist">
-            {ITEMS.map((item, i) => {
-              const isActive = i === activeIndex;
-              return (
-                <button
-                  key={`node-${item.id}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  className={`${styles.orbitNode} ${isActive ? styles.orbitNodeActive : ''}`}
-                  ref={(el) => (orbitNodesRef.current[i] = el)}
-                  onClick={() => navigateToComponent(i)}
-                >
-                  <div className={styles.orbitThumbnailWrap}>
-                    {isActive && <span className={styles.orbitActiveDot} />}
-                    <Image
-                      src={item.heroImage}
-                      alt={`${item.title} thumbnail`}
-                      className={styles.orbitThumbnail}
-                      width={40}
-                      height={40}
-                    />
-                  </div>
-                  <span className={styles.orbitNodeIndex}>{item.index}</span>
-                  <span className={styles.orbitNodeLabel}>{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Right Arrow Button */}
-          <button
-            type="button"
-            className={styles.orbitArrowBtn}
-            onClick={handleNext}
-            disabled={activeIndex === NUM_ITEMS - 1}
-            aria-label="Next component"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <polyline points="9 18 15 12 9 6" />
-            </svg>
-          </button>
         </div>
 
         {/* ── BAND 3: Lower Information Band (Macro Photograph & Editorial Details) ── */}
@@ -756,5 +756,6 @@ export default function Products() {
         </div>
       </div>
     </section>
+    </div>
   );
 }

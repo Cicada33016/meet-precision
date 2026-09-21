@@ -1,11 +1,14 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
+import Image from 'next/image';
+import { useRouter } from 'next/navigation';
 import { navigation, company } from '@/lib/content';
 import { ArrowRight, WhatsAppIcon, MenuIcon, CloseIcon } from '@/components/ui/Icons';
 import navigationTransition from '@/lib/navigationTransition';
 import styles from './Header.module.css';
 
 export default function Header() {
+  const router = useRouter();
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -18,8 +21,15 @@ export default function Header() {
 
   useEffect(() => {
     document.body.classList.toggle('menu-open', menuOpen);
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && menuOpen) {
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
       document.body.classList.remove('menu-open');
+      window.removeEventListener('keydown', handleKeyDown);
     };
   }, [menuOpen]);
 
@@ -33,21 +43,33 @@ export default function Header() {
 
   const handleNavClick = useCallback((e, href) => {
     if (href && href.startsWith('#')) {
-      e.preventDefault();
       const target = document.querySelector(href);
       if (target) {
+        e.preventDefault();
         target.scrollIntoView({ behavior: 'smooth' });
+      } else {
+        e.preventDefault();
+        router.push(`/${href}`);
       }
     }
-  }, []);
+  }, [router]);
 
   const handleMobileNavClick = useCallback((e, href) => {
-    if (e && e.preventDefault) e.preventDefault();
-    navigationTransition.startTransition({
-      href,
-      closeMenu,
-    });
-  }, [closeMenu]);
+    const target = href && href.startsWith('#') ? document.querySelector(href) : null;
+    if (target) {
+      if (e && e.preventDefault) e.preventDefault();
+      navigationTransition.startTransition({
+        href,
+        closeMenu,
+      });
+    } else {
+      closeMenu();
+      if (href && href.startsWith('#')) {
+        if (e && e.preventDefault) e.preventDefault();
+        router.push(`/${href}`);
+      }
+    }
+  }, [closeMenu, router]);
 
   return (
     <header
@@ -57,11 +79,16 @@ export default function Header() {
       <div className={`container ${styles.inner}`}>
         {/* Logo */}
         <a href="#home" className={styles.logo} aria-label={company.name} onClick={(e) => handleNavClick(e, '#home')}>
-          <span className={styles.logoMark}>meet</span>
-          <span className={styles.logoSub}>
-            <span className={styles.logoPrecision}>Precision</span>
-            <span className={styles.logoCompany}>Engineering Works (I) Pvt. Ltd.</span>
-          </span>
+          <Image
+            src="/images/logo/mp-logo.svg"
+            alt="Meet Precision"
+            className={styles.logoImg}
+            width={129}
+            height={48}
+            priority
+          />
+          <span className={styles.logoDivider} aria-hidden="true" />
+          <span className={styles.logoCompany}>Engineering Works (I) Pvt. Ltd.</span>
         </a>
 
         {/* Desktop Navigation */}

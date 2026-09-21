@@ -6,9 +6,31 @@
    Muted Engineering Meta (#8A8680, #A09B95), Muted Tech Lines (rgba(245, 242, 237, 0.1))
    ============================================================ */
 
-.productsSection {
+.runway {
   position: relative;
   width: 100%;
+  height: calc(100vh + 3.6 * 100vh);
+  scroll-margin-top: var(--header-height, 72px);
+}
+
+@media (max-width: 1024px) {
+  .runway {
+    height: calc(100vh + 3.0 * 100vh);
+  }
+}
+
+@media (max-width: 767px) {
+  .runway {
+    height: calc(100vh + 2.4 * 100vh);
+  }
+}
+
+.productsSection {
+  position: sticky;
+  top: 0;
+  width: 100%;
+  height: 100vh;
+  min-height: 0;
   background-color: #0E1013;
   color: var(--color-text-on-dark, #F5F2ED);
   overflow: hidden;
@@ -833,6 +855,10 @@
   display: none;
 }
 
+.selectorGroup {
+  display: contents;
+}
+
 .mobileProgressRow {
   display: none;
 }
@@ -841,11 +867,20 @@
    RESPONSIVE DESIGN BREAKPOINTS
    ============================================================ */
 
-/* ── Tablet (768px to 1024px) ── */
-@media (max-width: 1024px) {
+/* ── Tablet (720px to 1024px) ── */
+@media (min-width: 720px) and (max-width: 1024px) {
+  .productsSection {
+    position: sticky;
+    top: 0;
+    width: 100%;
+    height: 100vh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
   .pinnedStage {
-    padding: calc(var(--header-height, 72px) + 8px) 24px 12px;
-    gap: clamp(10px, 1.5vh, 18px);
+    padding: calc(var(--header-height, 72px) + 4px) 20px 8px;
+    gap: clamp(6px, 1.2vh, 12px);
   }
 
   .topBand {
@@ -865,18 +900,20 @@
     font-size: 0.76rem;
     line-height: 1.4;
     max-width: 215px;
+    display: block;
   }
 
   .headerCta {
     padding: 7px 14px;
+    display: inline-flex;
   }
 
   .heroStage {
-    min-height: 190px;
+    min-height: 160px;
   }
 
   .componentCanvas {
-    width: 195px;
+    width: 185px;
   }
 
   .calloutAnnotation {
@@ -906,17 +943,18 @@
   }
 
   .specValueWrap {
-    min-height: 2.9rem;
+    min-height: 2.6rem;
   }
 
   .specMaterialWrap {
-    min-height: 2.9rem;
+    min-height: 2.6rem;
   }
 
   .orbitNavRow {
     padding: 4px 0;
     margin-top: clamp(-36px, -3.5vh, -20px);
     margin-bottom: clamp(12px, 1.8vh, 20px);
+    display: flex;
   }
 
   .orbitNavSvgArc {
@@ -939,7 +977,7 @@
 
   .lowerBand {
     grid-template-columns: 1fr 1.3fr;
-    height: clamp(138px, 17vh, 158px);
+    height: clamp(115px, 14vh, 135px);
   }
 
   .macroBadgeText {
@@ -947,7 +985,7 @@
   }
 
   .editorialTextStack {
-    min-height: 105px;
+    min-height: 100px;
   }
 
   .editorialHeadline {
@@ -973,11 +1011,15 @@
   }
 }
 
-/* ── Mobile (<= 768px portrait) ── */
-@media (max-width: 768px) {
+/* ── Mobile (<= 719px portrait) ── */
+@media (max-width: 719px) {
+  /* IMPORTANT: Keep .productsSection sticky on mobile! Never set position: relative! */
   .productsSection {
-    position: relative;
+    position: sticky;
+    top: 0;
     width: 100%;
+    height: 100vh;
+    min-height: 0;
     overflow: hidden;
   }
 
@@ -987,11 +1029,11 @@
     height: 100dvh;
     min-height: 0;
     max-height: 100dvh;
-    padding: calc(var(--header-height, 72px) + 2px) 16px 6px;
+    padding: calc(var(--header-height, 72px) + 2px) 16px 8px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    gap: clamp(2px, 0.8vh, 6px);
+    gap: clamp(4px, 0.9vh, 8px);
     box-sizing: border-box;
     overflow: hidden;
   }
@@ -1009,7 +1051,9 @@
   .headerBlock {
     width: 100%;
     align-self: flex-start;
-    gap: 2px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
   }
 
   .eyebrow {
@@ -1022,36 +1066,53 @@
   }
 
   .mainHeadline {
-    font-size: clamp(1.72rem, 5.6vw, 2.15rem);
-    line-height: 1.05;
+    font-size: clamp(1.28rem, 4.8vw, 1.55rem);
+    line-height: 1.08;
+    margin: 0;
   }
 
   .headerDesc {
-    display: none;
+    display: block;
+    font-size: clamp(0.68rem, 2.2vw, 0.74rem);
+    line-height: 1.35;
+    color: #A09B95;
+    max-width: 100%;
+    margin: 0;
   }
 
   .headerCta {
-    display: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    background-color: #F5F2ED;
+    color: #111111;
+    border-radius: 4px;
+    width: fit-content;
+    text-decoration: none;
+    margin-top: 2px;
+  }
+
+  .headerCtaLabel {
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: #111111;
   }
 
   .heroStage {
     position: relative;
     width: 100%;
     flex: 1 1 auto;
-    min-height: clamp(120px, 18vh, 165px);
-    max-height: clamp(140px, 21vh, 185px);
+    min-height: 0;
+    max-height: clamp(120px, 17vh, 155px);
     display: flex;
     align-items: center;
     justify-content: center;
   }
 
-  .orbitGuidesSvg {
-    max-width: 300px;
-    max-height: 150px;
-  }
-
   .componentCanvas {
-    width: clamp(120px, 18vh, 165px);
+    width: clamp(110px, 16vh, 145px);
     aspect-ratio: 1 / 1;
   }
 
@@ -1076,7 +1137,7 @@
 
   .mobileCompTitle {
     font-family: var(--font-primary);
-    font-size: clamp(1.05rem, 3.8vw, 1.25rem);
+    font-size: clamp(0.95rem, 3.4vw, 1.15rem);
     font-weight: 700;
     letter-spacing: -0.01em;
     color: var(--color-text-on-dark, #F5F2ED);
@@ -1085,22 +1146,23 @@
 
   .mobileCompTagline {
     font-family: var(--font-primary);
-    font-size: 0.72rem;
+    font-size: 0.68rem;
     font-weight: 500;
-    color: #A09B95;
+    color: var(--color-accent, #D5C7B3);
     line-height: 1.2;
   }
 
   /* Dedicated 3-Column Specifications Grid */
   .specsColumn {
     display: grid;
-    grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.22fr) minmax(0, 1.35fr);
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr) minmax(0, 1.45fr);
     border-left: none;
-    border-top: 1px solid rgba(245, 242, 237, 0.1);
-    border-bottom: 1px solid rgba(245, 242, 237, 0.1);
-    padding: 6px 0 7px;
+    border-top: 1px solid rgba(245, 242, 237, 0.12);
+    border-bottom: 1px solid rgba(245, 242, 237, 0.12);
+    padding: clamp(9px, 1.4vh, 13px) 0;
+    margin-top: clamp(8px, 1.5vh, 14px);
     width: 100%;
-    column-gap: clamp(6px, 2vw, 10px);
+    column-gap: clamp(10px, 2.6vw, 16px);
     height: auto;
     align-self: stretch;
     flex-shrink: 0;
@@ -1112,7 +1174,9 @@
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    gap: 2px;
+    align-items: center;
+    text-align: center;
+    gap: 3px;
   }
 
   .specNodeMarker {
@@ -1122,27 +1186,34 @@
   .specValueWrap {
     position: relative;
     width: 100%;
-    min-height: 2.2rem;
+    min-height: 1.35rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .specMaterialWrap {
     position: relative;
     width: 100%;
-    min-height: 2.55rem;
+    min-height: 1.35rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .specValue {
     width: 100%;
     max-width: 100%;
-    font-size: clamp(0.68rem, 2.3vw, 0.76rem);
+    font-size: clamp(0.68rem, 2.2vw, 0.76rem);
     line-height: 1.22;
     overflow-wrap: break-word;
     word-break: normal;
     color: var(--color-text-on-dark, #F5F2ED);
+    font-weight: 700;
   }
 
   .specMaterialValue {
-    font-size: clamp(0.63rem, 2.05vw, 0.71rem);
+    font-size: clamp(0.62rem, 2.0vw, 0.70rem);
     line-height: 1.2;
     color: var(--color-text-on-dark, #F5F2ED);
   }
@@ -1154,14 +1225,18 @@
     letter-spacing: 0.14em;
     color: var(--color-text-muted-dark, #8A8680);
     text-transform: uppercase;
-    margin-top: auto;
+    margin-top: 3px;
   }
 
-  /* Hide the 7 desktop orbit thumbnails on mobile */
-  .orbitNavRow {
-    display: none;
-    margin-top: 0;
-    margin-bottom: 0;
+  /* Mobile Product Selector Group (Progress Scrubber + Orbit Carousel) */
+  .selectorGroup {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    gap: clamp(5px, 0.9vh, 8px);
+    margin-top: clamp(10px, 1.8vh, 18px);
+    flex-shrink: 0;
+    z-index: 10;
   }
 
   /* Mobile Compact Navigation & Progress Scrubber */
@@ -1169,9 +1244,9 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 8px;
     width: 100%;
-    padding: 4px 0;
+    padding: 1px 0;
     flex-shrink: 0;
   }
 
@@ -1180,7 +1255,7 @@
     align-items: baseline;
     gap: 3px;
     font-family: var(--font-primary);
-    font-size: 0.78rem;
+    font-size: 0.72rem;
     font-weight: 700;
     color: var(--color-text-on-dark, #F5F2ED);
     flex-shrink: 0;
@@ -1194,12 +1269,12 @@
   .mobileCounterTotal {
     color: var(--color-text-muted-dark, #8A8680);
     font-weight: 500;
-    font-size: 0.68rem;
+    font-size: 0.64rem;
   }
 
   .mobileTrackBar {
     flex: 1;
-    height: 3px;
+    height: 2.5px;
     background-color: rgba(245, 242, 237, 0.15);
     border-radius: 2px;
     overflow: hidden;
@@ -1216,50 +1291,151 @@
   }
 
   .mobileNavButtons {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-shrink: 0;
+    display: none;
   }
 
-  .mobileNavBtn {
+  /* Mobile Touch-Friendly Product Selector */
+  .orbitNavRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    width: 100%;
+    padding: 2px 0;
+    margin-top: 0;
+    margin-bottom: 0;
+    flex-shrink: 0;
+    z-index: 10;
+  }
+
+  .orbitNavSvgArc {
+    display: none;
+  }
+
+  .orbitNavTrack {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    gap: 6px;
+    padding: 3px 2px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .orbitNavTrack::-webkit-scrollbar {
+    display: none;
+  }
+
+  .orbitNode {
+    flex-shrink: 0;
+    scroll-snap-align: center;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px 3px 4px;
+    border-radius: 20px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(245, 242, 237, 0.1);
+    opacity: 0.65;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+
+  .orbitNodeActive {
+    opacity: 1;
+    background: rgba(245, 242, 237, 0.14);
+    border-color: #F5F2ED;
+    box-shadow: 0 0 10px rgba(245, 242, 237, 0.2);
+    transform: none;
+  }
+
+  .orbitThumbnailWrap {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: #181B1F;
+    overflow: hidden;
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    border: 1px solid rgba(245, 242, 237, 0.2);
-    background: #181B1F;
-    color: #F5F2ED;
-    cursor: pointer;
-    transition: background-color 0.2s ease, transform 0.2s ease;
+    flex-shrink: 0;
+    border: none;
+    box-shadow: none;
   }
 
-  .mobileNavBtn:disabled {
+  .orbitThumbnail {
+    width: 85%;
+    height: 85%;
+    object-fit: contain;
+  }
+
+  .orbitActiveDot {
+    display: none;
+  }
+
+  .orbitNodeIndex {
+    font-size: 0.54rem;
+    font-weight: 700;
+    color: #F5F2ED;
+  }
+
+  .orbitNodeLabel {
+    font-size: 0.5rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #A09B95;
+    white-space: nowrap;
+  }
+
+  .orbitNodeActive .orbitNodeLabel {
+    color: #F5F2ED;
+    font-weight: 700;
+  }
+
+  .orbitArrowBtn {
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    border: 1px solid rgba(245, 242, 237, 0.2);
+    background: rgba(255, 255, 255, 0.08);
+    color: #F5F2ED;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    margin: 0;
+    z-index: 4;
+  }
+
+  .orbitArrowBtn:disabled {
     opacity: 0.25;
     cursor: not-allowed;
   }
 
-  /* Lower Band: Expanded mobile card utilizing vertical space */
+  /* Lower Band: Compact horizontal detail card */
   .lowerBand {
     position: relative;
     width: 100%;
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
     background-color: #14171A;
-    border-radius: 8px;
+    border-radius: 6px;
     overflow: hidden;
-    height: clamp(245px, 36.5vh, 305px);
+    height: clamp(104px, 14.5vh, 122px);
     flex-shrink: 0;
     box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
     border: 1px solid rgba(245, 242, 237, 0.1);
-    margin-top: auto;
+    margin-top: clamp(6px, 1.2vh, 12px);
   }
 
   .macroVisualBlock {
-    width: 100%;
-    height: clamp(90px, 13.5vh, 120px);
+    width: clamp(85px, 25vw, 115px);
+    height: 100%;
     flex-shrink: 0;
     position: relative;
     overflow: hidden;
@@ -1283,13 +1459,14 @@
   .editorialRevealBlock {
     position: relative;
     width: 100%;
-    box-sizing: border-box;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
     display: flex;
     flex-direction: column;
-    justify-content: flex-start;
-    padding: clamp(6px, 1vh, 10px) clamp(12px, 3.5vw, 16px) clamp(10px, 1.4vh, 14px);
-    flex: 1;
-    min-height: 0;
+    justify-content: center;
+    padding: 6px 12px 6px 8px;
+    box-sizing: border-box;
     overflow: hidden;
   }
 
@@ -1303,131 +1480,98 @@
 
   .editorialSlide {
     position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
+    inset: 0;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
     align-items: flex-start;
-    gap: 0;
+    gap: 1px;
     box-sizing: border-box;
   }
 
   .editorialEyebrow {
-    display: block;
-    width: 100%;
-    font-family: var(--font-primary);
-    font-size: 0.54rem;
-    font-weight: 700;
-    letter-spacing: 0.16em;
-    color: var(--color-text-muted-dark, #8A8680);
-    text-transform: uppercase;
-    margin-bottom: 2px;
+    display: none;
   }
 
   .editorialCounter {
-    display: none;
+    font-family: var(--font-primary);
+    font-size: 0.54rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    color: var(--color-text-muted-dark, #8A8680);
+    text-transform: uppercase;
   }
 
   .editorialHeadline {
     display: block;
     width: 100%;
     font-family: var(--font-primary);
-    font-size: clamp(1.02rem, 3.6vw, 1.2rem);
+    font-size: clamp(0.85rem, 3.2vw, 1.02rem);
     font-weight: 700;
     color: var(--color-text-on-dark, #F5F2ED);
     line-height: 1.15;
-    margin: 0 0 3px 0;
+    margin: 0;
     letter-spacing: -0.01em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
   }
 
   .editorialTagline {
-    display: none;
+    display: block;
+    width: 100%;
+    font-family: var(--font-primary);
+    font-size: 0.65rem;
+    font-weight: 500;
+    color: var(--color-accent, #D5C7B3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
   }
 
   .editorialDesc {
     display: -webkit-box;
-    -webkit-line-clamp: 3;
+    -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
     width: 100%;
     font-family: var(--font-primary);
-    font-size: clamp(0.66rem, 2.1vw, 0.73rem);
-    line-height: 1.36;
+    font-size: clamp(0.62rem, 2.0vw, 0.68rem);
+    line-height: 1.32;
     color: var(--color-text-muted-dark, #8A8680);
-    margin: 0 0 6px 0;
+    margin: 0;
   }
 
   .editorialBadges {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-    width: 100%;
-    margin: 2px 0 8px 0;
-    flex-shrink: 0;
-  }
-
-  .editorialBadge {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    min-width: 0;
-  }
-
-  .badgeSvgIcon {
-    flex-shrink: 0;
-    color: var(--color-accent, #D5C7B3);
-    opacity: 0.9;
-  }
-
-  .badgeLabel {
-    font-family: var(--font-primary);
-    font-size: clamp(0.56rem, 1.85vw, 0.65rem);
-    font-weight: 500;
-    color: var(--color-text-on-dark, #F5F2ED);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    display: none;
   }
 
   .editorialLink {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    gap: 8px;
-    padding: 8px 18px;
-    background-color: #F5F2ED;
-    color: #111111;
-    border-radius: 4px;
-    width: fit-content;
+    gap: 6px;
     text-decoration: none;
-    margin-top: 0;
+    color: var(--color-text-on-dark, #F5F2ED);
+    margin-top: 1px;
     flex-shrink: 0;
-    transition: background-color 0.2s ease, transform 0.2s ease;
+    cursor: pointer;
   }
 
   .editorialLinkLabel {
     font-family: var(--font-primary);
-    font-size: 0.6875rem;
+    font-size: 0.65rem;
     font-weight: 600;
-    letter-spacing: 0.02em;
-    border-bottom: none;
-    padding-bottom: 0;
+    border-bottom: 1px solid currentColor;
     line-height: 1.2;
-    color: #111111;
+    color: var(--color-text-on-dark, #F5F2ED);
   }
 
   .editorialLinkIcon {
     display: inline-flex;
     align-items: center;
-    color: #111111;
-  }
-
-  .editorialLink:hover {
-    background-color: #FFFFFF;
+    color: var(--color-text-on-dark, #F5F2ED);
   }
 
   .watermarkContainer {
@@ -1460,10 +1604,120 @@
     background-color: rgba(245, 242, 237, 0.28);
     margin-top: 10px;
   }
+
+  @media (max-height: 720px) {
+    .pinnedStage {
+      padding: calc(var(--header-height, 72px) + 2px) 12px 4px;
+      gap: 3px;
+    }
+    .headerBlock {
+      gap: 1px;
+    }
+    .mainHeadline {
+      font-size: clamp(1.12rem, 4.0vw, 1.3rem);
+    }
+    .headerDesc {
+      font-size: 0.64rem;
+      line-height: 1.22;
+      -webkit-line-clamp: 1;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .headerCta {
+      padding: 4px 10px;
+      margin-top: 1px;
+    }
+    .heroStage {
+      max-height: clamp(80px, 13vh, 105px);
+    }
+    .componentCanvas {
+      width: clamp(75px, 12vh, 100px);
+    }
+    .mobileComponentHeroInfo {
+      gap: 0;
+    }
+    .mobileCompTitle {
+      font-size: 0.88rem;
+    }
+    .mobileCompTagline {
+      font-size: 0.6rem;
+    }
+    .specsColumn {
+      padding: 5px 0 6px;
+      margin-top: 5px;
+      gap: 1px;
+    }
+    .specValueWrap,
+    .specMaterialWrap {
+      min-height: 1.15rem;
+    }
+    .specValue {
+      font-size: 0.64rem;
+    }
+    .specMaterialValue {
+      font-size: 0.58rem;
+    }
+    .specLabel {
+      font-size: 0.46rem;
+      margin-top: 2px;
+    }
+    .selectorGroup {
+      margin-top: 6px;
+      gap: 3px;
+    }
+    .orbitNavRow {
+      padding: 1px 0;
+    }
+    .orbitNode {
+      padding: 2px 6px 2px 3px;
+      gap: 4px;
+    }
+    .orbitThumbnailWrap {
+      width: 20px;
+      height: 20px;
+    }
+    .orbitNodeIndex {
+      font-size: 0.48rem;
+    }
+    .orbitNodeLabel {
+      font-size: 0.44rem;
+    }
+    .orbitArrowBtn {
+      width: 22px;
+      height: 22px;
+    }
+    .lowerBand {
+      height: clamp(80px, 12vh, 94px);
+      margin-top: 4px;
+    }
+    .macroVisualBlock {
+      width: 75px;
+    }
+    .editorialRevealBlock {
+      padding: 4px 8px 4px 6px;
+    }
+    .editorialHeadline {
+      font-size: 0.82rem;
+    }
+    .editorialTagline {
+      font-size: 0.58rem;
+    }
+    .editorialDesc {
+      -webkit-line-clamp: 1;
+      font-size: 0.58rem;
+    }
+    .editorialLink {
+      margin-top: 0;
+    }
+    .editorialLinkLabel {
+      font-size: 0.58rem;
+    }
+  }
 }
 
 /* ── Landscape Mobile (short viewport height) ── */
-@media (max-height: 550px) and (max-width: 960px) {
+@media (max-height: 520px) and (orientation: landscape) and (max-width: 960px) {
   .pinnedStage {
     padding: calc(var(--header-height, 60px) + 2px) 14px 6px;
     gap: 4px;

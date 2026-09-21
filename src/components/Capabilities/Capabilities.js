@@ -160,6 +160,7 @@ function CapabilityIcon({ id }) {
 }
 
 export default function Capabilities() {
+  const runwayRef = useRef(null);
   const sectionRef = useRef(null);
   const [activeStateIndex, setActiveStateIndex] = useState(0);
   const activeStateIndexRef = useRef(0);
@@ -178,9 +179,13 @@ export default function Capabilities() {
 
   /* Editorial State Refs */
   const editorialStatesRef = useRef([]);
-
-  /* Progression & ScrollTrigger Refs */
+  const selectorCardsRef = useRef([]);
   const scrollTriggerRef = useRef(null);
+
+  /* Swipe & Gesture Interaction Refs */
+  const touchStartXRef = useRef(0);
+  const touchStartYRef = useRef(0);
+  /* Progression & ScrollTrigger Refs */
   const masterTimelineRef = useRef(null);
 
   /* Synchronize active index ref */
@@ -385,6 +390,7 @@ export default function Capabilities() {
 
   /* ── Master Pinned GSAP ScrollTrigger Sequence ── */
   useEffect(() => {
+    const runway = runwayRef.current;
     const section = sectionRef.current;
     const capContainer = capContainerRef.current;
     const spec0 = specimen0Ref.current;
@@ -394,7 +400,7 @@ export default function Capabilities() {
     const edit1 = editorialStatesRef.current[1];
     const edit2 = editorialStatesRef.current[2];
 
-    if (!section || !spec0 || !spec1 || !spec2 || !edit0 || !edit1 || !edit2) return;
+    if (!runway || !section || !spec0 || !spec1 || !spec2 || !edit0 || !edit1 || !edit2) return;
 
     const ctx = gsap.context(() => {
       // Set initial visual states
@@ -447,18 +453,13 @@ export default function Capabilities() {
       tl.addLabel('state_03_hold', 92);
       tl.to({}, { duration: 0 }, 100);
 
-            // ── ScrollTrigger Initialization ──
-      const isMob = window.innerWidth <= 768;
+      // ── ScrollTrigger Initialization ──
       const st = ScrollTrigger.create({
         id: 'capabilitiesScrollTrigger',
-        trigger: section,
+        trigger: runway,
         start: 'top top',
-        end: () => `+=${Math.round(window.innerHeight * (isMob ? 2.5 : 3.5))}`,
-        pin: true,
-        pinSpacing: true,
+        end: 'bottom bottom',
         scrub: 0.35,
-        anticipatePin: 1,
-        refreshPriority: 1.5,
         invalidateOnRefresh: true,
         animation: tl,
         onUpdate: (self) => {
@@ -491,12 +492,12 @@ export default function Capabilities() {
   const activeState = CAPABILITY_STATES[activeStateIndex] || CAPABILITY_STATES[0];
 
   return (
-    <section
-      id="capabilities"
-      className={styles.capabilities}
-      ref={sectionRef}
-      aria-labelledby="capabilities-title"
-    >
+    <div id="capabilities" ref={runwayRef} className={styles.runway}>
+      <section
+        className={styles.capabilities}
+        ref={sectionRef}
+        aria-labelledby="capabilities-title"
+      >
       <div
         className={styles.capContainer}
         ref={capContainerRef}
@@ -739,5 +740,6 @@ export default function Capabilities() {
         </footer>
       </div>
     </section>
+    </div>
   );
 }

@@ -6,13 +6,27 @@
    Aesthetic: Luxury Engineering + Industrial Architecture + Precision CAD
    ============================================================ */
 
-.section {
+.runway {
   position: relative;
+  width: 100%;
+  height: calc(100vh + 3.4 * 100vh);
+  scroll-margin-top: var(--header-height, 72px);
+}
+
+@media (max-width: 768px) {
+  .runway {
+    height: calc(100vh + 2.6 * 100vh);
+  }
+}
+
+.section {
+  position: sticky;
+  top: 0;
+  width: 100%;
   background-color: #05080A;
   height: 100vh;
   min-height: 680px;
   box-sizing: border-box;
-  scroll-margin-top: var(--header-height, 72px);
   overflow: hidden;
   color: #111111;
 }

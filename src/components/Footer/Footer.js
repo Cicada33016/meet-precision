@@ -1,10 +1,26 @@
 'use client';
+import Image from 'next/image';
+import { useRouter } from 'next/navigation';
 import { company, footer } from '@/lib/content';
 import { PhoneIcon, MailIcon, PinIcon, WhatsAppIcon } from '@/components/ui/Icons';
 import styles from './Footer.module.css';
 
 export default function Footer() {
+  const router = useRouter();
   const year = new Date().getFullYear();
+
+  const handleNavClick = (e, href) => {
+    if (href && href.startsWith('#')) {
+      const target = document.querySelector(href);
+      if (target) {
+        e.preventDefault();
+        target.scrollIntoView({ behavior: 'smooth' });
+      } else {
+        e.preventDefault();
+        router.push(`/${href}`);
+      }
+    }
+  };
 
   return (
     <footer className={styles.footer} role="contentinfo">
@@ -13,12 +29,21 @@ export default function Footer() {
         <div className={styles.top}>
           {/* Col 1: Brand & Tagline */}
           <div className={styles.brandCol}>
-            <a href="#home" className={styles.logo} aria-label={company.name}>
-              <span className={styles.logoMark}>meet</span>
-              <span className={styles.logoSub}>
-                <span className={styles.logoPrecision}>Precision</span>
-                <span className={styles.logoCompany}>Engineering Works</span>
-              </span>
+            <a
+              href="#home"
+              className={styles.logo}
+              aria-label={company.name}
+              onClick={(e) => handleNavClick(e, '#home')}
+            >
+              <Image
+                src="/images/logo/mp-logo.svg"
+                alt="Meet Precision"
+                className={styles.logoImg}
+                width={135}
+                height={50}
+              />
+              <span className={styles.logoDivider} aria-hidden="true" />
+              <span className={styles.logoCompany}>Engineering Works (I) Pvt. Ltd.</span>
             </a>
             <p className={styles.taglineDesc}>
               Precision Components for a Better Tomorrow.
@@ -37,7 +62,11 @@ export default function Footer() {
             <ul className={styles.linkList}>
               {footer.navigation.map((item) => (
                 <li key={item.href}>
-                  <a href={item.href} className={styles.footerLink}>
+                  <a
+                    href={item.href}
+                    className={styles.footerLink}
+                    onClick={(e) => handleNavClick(e, item.href)}
+                  >
                     {item.label}
                   </a>
                 </li>
@@ -50,13 +79,13 @@ export default function Footer() {
             <h4 className={styles.colTitle}>Contact</h4>
             <ul className={styles.contactList}>
               <li>
-                <a href={`tel:${company.phone}`} className={styles.contactLink}>
+                <a href={`tel:${company.phone}`} className={styles.contactLink} aria-label={`Call ${company.phoneDisplay}`}>
                   <PhoneIcon size={16} />
                   <span>{company.phoneDisplay}</span>
                 </a>
               </li>
               <li>
-                <a href={`mailto:${company.email}`} className={styles.contactLink}>
+                <a href={`mailto:${company.email}`} className={styles.contactLink} aria-label={`Email ${company.email}`}>
                   <MailIcon size={16} />
                   <span>{company.email}</span>
                 </a>
@@ -95,7 +124,11 @@ export default function Footer() {
             <ul className={styles.capList}>
               {footer.capabilities.map((cap) => (
                 <li key={cap}>
-                  <a href="#capabilities" className={styles.capLink}>
+                  <a
+                    href="#capabilities"
+                    className={styles.capLink}
+                    onClick={(e) => handleNavClick(e, '#capabilities')}
+                  >
                     {cap}
                   </a>
                 </li>
@@ -109,6 +142,18 @@ export default function Footer() {
           <p className={styles.copyright}>
             &copy; {year} {company.name}. All rights reserved.
           </p>
+          {footer.legal && footer.legal.length > 0 && (
+            <nav className={styles.legalNav} aria-label="Legal and privacy navigation">
+              {footer.legal.map((item, idx) => (
+                <span key={item.href} className={styles.legalItem}>
+                  {idx > 0 && <span className={styles.legalDivider} aria-hidden="true">&middot;</span>}
+                  <a href={item.href} className={styles.legalLink}>
+                    {item.label}
+                  </a>
+                </span>
+              ))}
+            </nav>
+          )}
           <p className={styles.motto}>
             Built for Accuracy &middot; Built for Industry &middot; Built for What&rsquo;s Next.
           </p>

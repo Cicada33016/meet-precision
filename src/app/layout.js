@@ -9,7 +9,7 @@ export const metadata = {
     template: '%s | Meet Precision Engineering',
   },
   description:
-    'Meet Precision Engineering Works: Specialist CNC & VMC precision machining for manifolds, valves & hydraulic parts. ISO-grade accuracy in Thane, Maharashtra.',
+    'Meet Precision Engineering Works: Specialist CNC & VMC precision machining for manifolds, valves & hydraulic parts. High-precision engineering in Thane, Maharashtra.',
   keywords: [
     'Meet Precision Engineering',
     'CNC machining Thane',
@@ -36,7 +36,7 @@ export const metadata = {
   openGraph: {
     title: 'Meet Precision Engineering | CNC & VMC Precision Machining',
     description:
-      'Specialist CNC & VMC precision machining for manifolds, valves & hydraulic parts. ISO-grade accuracy in Thane, Maharashtra.',
+      'Specialist CNC & VMC precision machining for manifolds, valves & hydraulic parts. High-precision engineering in Thane, Maharashtra.',
     url: siteUrl,
     type: 'website',
     locale: 'en_IN',
@@ -54,7 +54,7 @@ export const metadata = {
     card: 'summary_large_image',
     title: 'Meet Precision Engineering | CNC & VMC Precision Machining',
     description:
-      'Specialist CNC & VMC precision machining for manifolds, valves & hydraulic parts. ISO-grade accuracy in Thane, Maharashtra.',
+      'Specialist CNC & VMC precision machining for manifolds, valves & hydraulic parts. High-precision engineering in Thane, Maharashtra.',
     images: ['/og-image.jpg'],
   },
   robots: {
@@ -155,7 +155,7 @@ const jsonLd = {
               '@type': 'Service',
               name: 'CNC Machining',
               description:
-                'Multi-axis precision CNC turning and milling with sub-micron repeatable tolerances.',
+                'Multi-axis precision CNC turning and milling with micron-grade repeatable tolerances (down to ±0.003 mm).',
             },
           },
           {
@@ -238,7 +238,7 @@ export default function RootLayout({ children }) {
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
         />
       </head>
       <body>
