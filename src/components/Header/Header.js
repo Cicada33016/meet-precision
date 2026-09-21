@@ -16,17 +16,19 @@ export default function Header() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
+  useEffect(() => {
+    document.body.classList.toggle('menu-open', menuOpen);
+    return () => {
+      document.body.classList.remove('menu-open');
+    };
+  }, [menuOpen]);
+
   const toggleMenu = useCallback(() => {
-    setMenuOpen((prev) => {
-      const next = !prev;
-      document.body.classList.toggle('menu-open', next);
-      return next;
-    });
+    setMenuOpen((prev) => !prev);
   }, []);
 
   const closeMenu = useCallback(() => {
     setMenuOpen(false);
-    document.body.classList.remove('menu-open');
   }, []);
 
   const handleNavClick = useCallback((e, href) => {

@@ -10,9 +10,11 @@ export default function Preloader() {
   useEffect(() => {
     // If user prefers reduced motion, dismiss immediately
     if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setIsLoaded(true);
-      setShouldRender(false);
-      return;
+      const rafId = requestAnimationFrame(() => {
+        setIsLoaded(true);
+        setShouldRender(false);
+      });
+      return () => cancelAnimationFrame(rafId);
     }
 
     const timer1 = setTimeout(() => setProgress(55), 80);

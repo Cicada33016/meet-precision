@@ -9,8 +9,6 @@ import styles from './Products.module.css';
 
 if (typeof window !== 'undefined') {
   gsap.registerPlugin(ScrollTrigger);
-  window.gsap = gsap;
-  window.ScrollTrigger = ScrollTrigger;
 }
 
 const ITEMS = products.items;
