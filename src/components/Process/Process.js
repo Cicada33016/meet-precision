@@ -190,35 +190,71 @@ export default function Process() {
     };
 
     /* ================================================================
-     *  DUAL VIDEO READINESS
+     *  ADAPTIVE ASSET PRELOAD & DUAL VIDEO READINESS
      * ================================================================ */
     let fwdReady = false;
     let revReady = false;
+    let fwdPreloadTriggered = false;
+    let revPreloadTriggered = false;
 
-    const checkBothReady = () => {
-      return (
-        fwdVideo.readyState >= 1 &&
-        Number.isFinite(fwdVideo.duration) &&
-        fwdVideo.duration > 0 &&
-        revVideo.readyState >= 1 &&
-        Number.isFinite(revVideo.duration) &&
-        revVideo.duration > 0
-      );
+    let idleCallbackId = null;
+    let fallbackTimeoutId = null;
+    let proximityObserver = null;
+
+    const checkFwdReady = () => {
+      return fwdVideo.readyState >= 1 && Number.isFinite(fwdVideo.duration) && fwdVideo.duration > 0;
+    };
+
+    const checkRevReady = () => {
+      return revVideo.readyState >= 1 && Number.isFinite(revVideo.duration) && revVideo.duration > 0;
+    };
+
+    const triggerFwdPreload = () => {
+      if (fwdPreloadTriggered || S.state === 'DESTROYED') return;
+      fwdPreloadTriggered = true;
+      if (fwdVideo) {
+        fwdVideo.preload = 'auto';
+        if (fwdVideo.readyState === 0) {
+          try {
+            fwdVideo.load();
+          } catch {}
+        }
+      }
+    };
+
+    const triggerRevPreload = () => {
+      if (revPreloadTriggered || S.state === 'DESTROYED') return;
+      revPreloadTriggered = true;
+      if (revVideo) {
+        revVideo.preload = 'auto';
+        if (revVideo.readyState === 0) {
+          try {
+            revVideo.load();
+          } catch {}
+        }
+      }
     };
 
     const markReady = () => {
       if (S.state === 'ERROR' || S.state === 'DESTROYED') return;
-      if (fwdVideo.readyState >= 1 && Number.isFinite(fwdVideo.duration)) fwdReady = true;
-      if (revVideo.readyState >= 1 && Number.isFinite(revVideo.duration)) revReady = true;
+      if (checkFwdReady()) fwdReady = true;
+      if (checkRevReady()) revReady = true;
 
-      if (fwdReady && revReady) {
+      // Forward playback strictly requires fwdReady; decoupled from reverse video download
+      const isReadyForActive = activeLayer === 'rev' ? revReady : fwdReady;
+      if (isReadyForActive) {
         S.videoReady = true;
         if (S.state === 'IDLE') {
           S.state = 'SYNCHRONIZED';
         }
         const dur = finiteOr(fwdVideo.duration, 10);
         S.targetTime = clamp(S.scrollProgress * dur, 0, dur);
-        S.actualTime = finiteOr(fwdVideo.currentTime);
+        if (activeLayer === 'fwd') {
+          S.actualTime = finiteOr(fwdVideo.currentTime);
+        } else {
+          const revDur = finiteOr(revVideo.duration, dur);
+          S.actualTime = clamp(revDur - finiteOr(revVideo.currentTime), 0, dur);
+        }
         updatePhaseFromActualTime();
       }
     };
@@ -227,6 +263,11 @@ export default function Process() {
     const onRevMetadata = () => markReady();
     const onFwdCanPlay = () => markReady();
     const onRevCanPlay = () => markReady();
+
+    const onFwdCanPlayThrough = () => {
+      // Forward asset has sufficient buffered data; now begin preparing reverse asset
+      triggerRevPreload();
+    };
 
     const onVideoError = (e) => {
       S.state = 'ERROR';
@@ -262,12 +303,13 @@ export default function Process() {
     revVideo.style.opacity = '0';
     revVideo.style.zIndex = '1';
 
-    if (checkBothReady()) {
+    if (checkFwdReady() || checkRevReady()) {
       markReady();
     }
 
     fwdVideo.addEventListener('loadedmetadata', onFwdMetadata);
     fwdVideo.addEventListener('canplay', onFwdCanPlay);
+    fwdVideo.addEventListener('canplaythrough', onFwdCanPlayThrough);
     fwdVideo.addEventListener('error', onVideoError);
     fwdVideo.addEventListener('seeked', onFwdSeeked);
 
@@ -275,6 +317,75 @@ export default function Process() {
     revVideo.addEventListener('canplay', onRevCanPlay);
     revVideo.addEventListener('error', onVideoError);
     revVideo.addEventListener('seeked', onRevSeeked);
+
+    /* ── Progressive & Network-Aware Preload Orchestration ── */
+    const getConnectionProfile = () => {
+      if (typeof navigator === 'undefined') return { isConstrained: false, isSaveData: false, isSlow: false, effectiveType: '4g' };
+      const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      if (!conn) return { isConstrained: false, isSaveData: false, isSlow: false, effectiveType: '4g' };
+      const isSaveData = Boolean(conn.saveData);
+      const effectiveType = conn.effectiveType || '4g';
+      const downlink = typeof conn.downlink === 'number' ? conn.downlink : 10;
+      const rtt = typeof conn.rtt === 'number' ? conn.rtt : 50;
+      const isSlow = effectiveType === '3g' || effectiveType === '2g' || effectiveType === 'slow-2g' || downlink < 1.5 || rtt >= 200;
+      const isConstrained = isSaveData || effectiveType === 'slow-2g' || effectiveType === '2g' || downlink < 0.5;
+      return { isConstrained, isSaveData, isSlow, effectiveType, downlink, rtt };
+    };
+
+    const scheduleBackgroundPreload = () => {
+      const net = getConnectionProfile();
+      if (net.isSaveData || net.isConstrained) {
+        // User requested Data Saver or is on 2G; defer loading until proximity observer detects scroll intent
+        return;
+      }
+
+      // Allow hero critical resources to finish without bandwidth competition
+      const delay = net.isSlow ? 900 : 300;
+
+      const runPreload = () => {
+        triggerFwdPreload();
+      };
+
+      if ('requestIdleCallback' in window) {
+        try {
+          idleCallbackId = window.requestIdleCallback(runPreload, { timeout: delay + 600 });
+        } catch {
+          fallbackTimeoutId = setTimeout(runPreload, delay);
+        }
+      } else {
+        fallbackTimeoutId = setTimeout(runPreload, delay);
+      }
+    };
+
+    if (typeof document !== 'undefined') {
+      if (document.readyState === 'complete' || document.readyState === 'interactive') {
+        scheduleBackgroundPreload();
+      } else {
+        window.addEventListener('DOMContentLoaded', scheduleBackgroundPreload, { once: true });
+        window.addEventListener('load', scheduleBackgroundPreload, { once: true });
+      }
+    }
+
+    // Proximity preparation via IntersectionObserver (e.g. 1000px before runway enters viewport)
+    if (typeof IntersectionObserver !== 'undefined' && runway) {
+      proximityObserver = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          if (entry && entry.isIntersecting) {
+            triggerFwdPreload();
+            if (proximityObserver) {
+              proximityObserver.disconnect();
+              proximityObserver = null;
+            }
+          }
+        },
+        {
+          rootMargin: '1000px 0px 400px 0px',
+          threshold: 0,
+        }
+      );
+      proximityObserver.observe(runway);
+    }
 
     /* ================================================================
      *  PLAYBACK CONTROLLERS (SYMMETRICAL NATIVE PLAYBACK)
@@ -366,6 +477,12 @@ export default function Process() {
     const switchToReverse = () => {
       if (activeLayer === 'rev') return;
       safePauseFwd();
+      triggerRevPreload();
+
+      if (!revReady || revVideo.readyState < 1) {
+        // Maintain forward layer visible to preserve valid visual state until reverse is ready
+        return;
+      }
 
       const token = ++switchToken;
       const dur = finiteOr(fwdVideo.duration, 10);
@@ -762,7 +879,12 @@ export default function Process() {
           end: 'bottom bottom',
           scrub: 0.3, // FROZEN FORWARD BASELINE
           invalidateOnRefresh: true,
+          onEnter: () => {
+            triggerFwdPreload();
+            triggerRevPreload();
+          },
           onUpdate: (self) => {
+            if (!fwdPreloadTriggered) triggerFwdPreload();
             updateProcessState(self.progress);
           },
           onLeave: (self) => {
@@ -797,6 +919,8 @@ export default function Process() {
           },
           onEnterBack: (self) => {
             // Re-entering from bottom: switch to reverse layer
+            triggerFwdPreload();
+            triggerRevPreload();
             updateProcessState(self.progress);
             if (self.progress < 0.999) {
               switchToReverse();
@@ -846,8 +970,23 @@ export default function Process() {
       fwdPlayPromise = null;
       revPlayPromise = null;
 
+      if (proximityObserver) {
+        proximityObserver.disconnect();
+        proximityObserver = null;
+      }
+      if (idleCallbackId && typeof window !== 'undefined' && 'cancelIdleCallback' in window) {
+        try { window.cancelIdleCallback(idleCallbackId); } catch {}
+      }
+      if (fallbackTimeoutId) {
+        clearTimeout(fallbackTimeoutId);
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('load', scheduleBackgroundPreload);
+      }
+
       fwdVideo.removeEventListener('loadedmetadata', onFwdMetadata);
       fwdVideo.removeEventListener('canplay', onFwdCanPlay);
+      fwdVideo.removeEventListener('canplaythrough', onFwdCanPlayThrough);
       fwdVideo.removeEventListener('error', onVideoError);
       fwdVideo.removeEventListener('seeked', onFwdSeeked);
 
@@ -891,7 +1030,7 @@ export default function Process() {
             className={styles.processVideo}
             muted
             playsInline
-            preload="metadata"
+            preload="none"
             disablePictureInPicture
             aria-label="3-phase transformation: wireframe to engineered CAD to photorealistic machined component"
           />
@@ -901,7 +1040,7 @@ export default function Process() {
             className={styles.processVideo}
             muted
             playsInline
-            preload="metadata"
+            preload="none"
             disablePictureInPicture
             aria-hidden="true"
           />
