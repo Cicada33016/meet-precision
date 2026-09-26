@@ -76,33 +76,51 @@ export default function Process() {
     if (!ctx2d) return;
 
     /* ================================================================
-     *  UTILITIES
+     *  UTILITIES & CONFIGURATION
      * ================================================================ */
     const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
-    const TOTAL_FRAMES = 60;
+    const TOTAL_FRAMES = 90;
+    const FRAMES_PER_PHASE = 30;
+    const COLS = 6;
+    const ROWS = 5;
 
     /* ================================================================
-     *  RESPONSIVE MEDIA TIER DETECTION
-     *  Desktop: 1080p WebP (~3.1 MB total payload for 60 frames)
-     *  Mobile:  540p WebP  (~1.0 MB total payload for 60 frames)
+     *  RESPONSIVE MULTI-TIER SPRITE SHEET PIPELINE
+     *  Low Tier:    480x270 frame (2880x1350 sheet), 501 KB total (Phase 1: 224KB, Phase 2: 130KB, Phase 3: 147KB)
+     *  Med Tier:    640x360 frame (3840x1800 sheet), 1,017 KB total (Phase 1: 505KB, Phase 2: 238KB, Phase 3: 274KB)
+     *  High Tier:   960x540 frame (5760x2700 sheet), 1,924 KB total (Phase 1: 1033KB, Phase 2: 418KB, Phase 3: 472KB)
      * ================================================================ */
-    const isMobile = window.innerWidth <= 768;
-    const frameFolder = isMobile
-      ? '/images/process/frames-540'
-      : '/images/process/frames-1080';
+    const isMobile =
+      window.innerWidth <= 768 ||
+      (typeof navigator !== 'undefined' &&
+        navigator.maxTouchPoints > 1 &&
+        window.innerWidth <= 1024);
 
-    const frames = new Array(TOTAL_FRAMES).fill(null);
+    const isSlowConn =
+      typeof navigator !== 'undefined' &&
+      navigator.connection &&
+      (navigator.connection.saveData ||
+        ['slow-2g', '2g', '3g'].includes(navigator.connection.effectiveType));
+
+    // Target tier selection: Mobile or Slow -> 'low'; Tablet -> 'med'; Desktop fast -> 'high'
+    let targetTier = 'low';
+    if (!isMobile && !isSlowConn) {
+      targetTier = window.innerWidth <= 1200 ? 'med' : 'high';
+    }
+
+    // Phase sheets storage: index 0 = Phase 1, index 1 = Phase 2, index 2 = Phase 3
+    const phaseSheets = [null, null, null];
+    let activeTier = 'low';
     let lastRenderedIndex = -1;
     let targetIndex = 0;
     let isDestroyed = false;
-    let loadedCount = 0;
 
     /* ================================================================
      *  AUTHORITATIVE PHASE SYNCHRONIZATION
      *  Milestones:
-     *  - 0.00 to 0.38: Wireframe Genesis (Phase 1)
-     *  - 0.38 to 0.72: Solid CAD Engineering (Phase 2)
-     *  - 0.72 to 1.00: Physical Machined Component (Phase 3)
+     *  - 0.00 to 0.38: Wireframe Genesis (Phase 1, frames 0-29)
+     *  - 0.38 to 0.72: Solid CAD Engineering (Phase 2, frames 30-59)
+     *  - 0.72 to 1.00: Physical Machined Component (Phase 3, frames 60-89)
      * ================================================================ */
     const PHASE_WIRE_TO_ENG = 0.38;
     const PHASE_ENG_TO_MFG  = 0.72;
@@ -170,11 +188,12 @@ export default function Process() {
     };
 
     /* ================================================================
-     *  HARDWARE-ACCELERATED CANVAS RENDERER
-     *  Maintains pixel-perfect object-fit: cover with 52% focal center
+     *  HARDWARE-ACCELERATED CANVAS SPRITE-SHEET RENDERER
+     *  Extracts the exact 16:9 frame from the active phase sprite sheet
+     *  and renders with pixel-perfect object-fit: cover and 52% focal center
      * ================================================================ */
-    const renderCanvas = (img) => {
-      if (!img || !canvas || isDestroyed) return;
+    const renderSpriteFrame = (sheet, frameInPhase) => {
+      if (!sheet || !canvas || isDestroyed) return;
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const displayW = canvas.clientWidth || 1280;
@@ -189,86 +208,131 @@ export default function Process() {
 
       const cw = canvas.width;
       const ch = canvas.height;
-      const iw = img.naturalWidth || img.width;
-      const ih = img.naturalHeight || img.height;
+
+      // Extract frame grid cell (6 cols x 5 rows)
+      const col = frameInPhase % COLS;
+      const row = Math.floor(frameInPhase / COLS);
+      const fw = sheet.naturalWidth / COLS;
+      const fh = sheet.naturalHeight / ROWS;
+
+      const sx = col * fw;
+      const sy = row * fh;
+      const sw = fw;
+      const sh = fh;
 
       const canvasRatio = cw / ch;
-      const imgRatio = iw / ih;
+      const frameRatio = fw / fh; // 16:9
 
-      let sx = 0;
-      let sy = 0;
-      let sw = iw;
-      let sh = ih;
+      let cropX = sx;
+      let cropY = sy;
+      let cropW = sw;
+      let cropH = sh;
 
-      if (canvasRatio > imgRatio) {
+      if (canvasRatio > frameRatio) {
         // Wider: crop top & bottom symmetrically
-        sh = iw / canvasRatio;
-        sy = (ih - sh) / 2;
+        cropH = sw / canvasRatio;
+        cropY = sy + (sh - cropH) / 2;
       } else {
         // Taller: crop left & right with 52% horizontal focal bias
-        sw = ih * canvasRatio;
-        sx = Math.max(0, Math.min((iw - sw) * 0.52, iw - sw));
+        cropW = sh * canvasRatio;
+        cropX = sx + Math.max(0, Math.min((sw - cropW) * 0.52, sw - cropW));
       }
 
-      ctx2d.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+      ctx2d.drawImage(sheet, cropX, cropY, cropW, cropH, 0, 0, cw, ch);
     };
 
+    /* Draw global frame (0..89) with nearest-loaded fallback */
     const drawFrame = (requestedIdx) => {
       if (isDestroyed) return;
       targetIndex = clamp(requestedIdx, 0, TOTAL_FRAMES - 1);
 
-      // Find nearest loaded frame if exact frame is still downloading
-      let bestIdx = targetIndex;
-      if (!frames[bestIdx]) {
-        let minDistance = TOTAL_FRAMES;
-        for (let i = 0; i < TOTAL_FRAMES; i++) {
-          if (frames[i]) {
-            const dist = Math.abs(i - targetIndex);
-            if (dist < minDistance) {
-              minDistance = dist;
-              bestIdx = i;
-            }
+      // Map global frame index (0..89) to phaseIndex (0..2) and frameInPhase (0..29)
+      const phaseIdx = Math.floor(targetIndex / FRAMES_PER_PHASE);
+      const frameInPhase = targetIndex % FRAMES_PER_PHASE;
+
+      let sheetToDraw = phaseSheets[phaseIdx];
+      let drawFrameInPhase = frameInPhase;
+
+      // Nearest-frame fallback rule: if requested phase is still loading,
+      // fallback to the most recent loaded phase's boundary frame
+      if (!sheetToDraw) {
+        if (phaseIdx === 1 && phaseSheets[0]) {
+          sheetToDraw = phaseSheets[0];
+          drawFrameInPhase = FRAMES_PER_PHASE - 1; // End of Phase 1
+        } else if (phaseIdx === 2) {
+          if (phaseSheets[1]) {
+            sheetToDraw = phaseSheets[1];
+            drawFrameInPhase = FRAMES_PER_PHASE - 1; // End of Phase 2
+          } else if (phaseSheets[0]) {
+            sheetToDraw = phaseSheets[0];
+            drawFrameInPhase = FRAMES_PER_PHASE - 1; // End of Phase 1
           }
         }
       }
 
-      if (frames[bestIdx] && bestIdx !== lastRenderedIndex) {
-        renderCanvas(frames[bestIdx]);
-        lastRenderedIndex = bestIdx;
+      if (sheetToDraw) {
+        renderSpriteFrame(sheetToDraw, drawFrameInPhase);
+        lastRenderedIndex = targetIndex;
         setIsCanvasActive(true);
       }
     };
 
     /* ================================================================
      *  PROGRESSIVE ASSET PIPELINE
-     *  1. Frame 0 loads with critical priority.
-     *  2. Remaining frames stream in background.
+     *  1. Immediately fetch Phase 1 Low Sheet (224 KB) -> Frame 0 renders instant.
+     *  2. Seamlessly stream Phase 2 (130 KB) & Phase 3 (147 KB) -> 501 KB total.
+     *  3. For desktop, background upgrade to High Tier sheets.
      * ================================================================ */
-    const f0 = new Image();
-    f0.decoding = 'async';
-    f0.src = `${frameFolder}/frame_000.webp`;
-    f0.onload = () => {
-      if (isDestroyed) return;
-      frames[0] = f0;
-      loadedCount++;
+    const loadPhaseSheet = (tier, phaseNum, callback) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = `/images/process/sheets-${tier}/phase${phaseNum}.webp`;
+      img.onload = () => {
+        if (isDestroyed) return;
+        callback(img);
+      };
+      return img;
+    };
+
+    // Phase 1 is critical: load immediately
+    loadPhaseSheet('low', 1, (p1Img) => {
+      phaseSheets[0] = p1Img;
       drawFrame(targetIndex);
 
-      // Background stream remaining frames
-      for (let i = 1; i < TOTAL_FRAMES; i++) {
-        const img = new Image();
-        img.decoding = 'async';
-        img.src = `${frameFolder}/frame_${String(i).padStart(3, '0')}.webp`;
-        img.onload = () => {
-          if (isDestroyed) return;
-          frames[i] = img;
-          loadedCount++;
-          // If the active scroll position was waiting for this frame or nearby, render it
-          if (Math.abs(targetIndex - i) <= 1) {
+      // Stream Phase 2 and Phase 3 sequentially to preserve connection bandwidth
+      loadPhaseSheet('low', 2, (p2Img) => {
+        phaseSheets[1] = p2Img;
+        if (targetIndex >= 30 && targetIndex < 60) {
+          drawFrame(targetIndex);
+        }
+
+        loadPhaseSheet('low', 3, (p3Img) => {
+          phaseSheets[2] = p3Img;
+          if (targetIndex >= 60) {
             drawFrame(targetIndex);
           }
-        };
-      }
-    };
+
+          // Background progressive upgrade to target tier (med or high) if fast desktop
+          if (targetTier !== 'low') {
+            loadPhaseSheet(targetTier, 1, (hi1) => {
+              phaseSheets[0] = hi1;
+              activeTier = targetTier;
+              if (targetIndex < 30) drawFrame(targetIndex);
+
+              loadPhaseSheet(targetTier, 2, (hi2) => {
+                phaseSheets[1] = hi2;
+                if (targetIndex >= 30 && targetIndex < 60) drawFrame(targetIndex);
+
+                loadPhaseSheet(targetTier, 3, (hi3) => {
+                  phaseSheets[2] = hi3;
+                  if (targetIndex >= 60) drawFrame(targetIndex);
+                });
+              });
+            });
+          }
+        });
+      });
+    });
 
     /* ================================================================
      *  GSAP SCROLLTRIGGER PROGRESS RECEIVER
@@ -281,7 +345,25 @@ export default function Process() {
       ctx = gsap.context(() => {
         const updateProcessState = (progressRaw) => {
           const p = clamp(progressRaw, 0, 1);
-          const reqIdx = Math.min(TOTAL_FRAMES - 1, Math.floor(p * (TOTAL_FRAMES - 0.001)));
+          // Precise phase progress mapping across milestones:
+          let phaseIdx = 0;
+          let pNorm = 0;
+          if (p < PHASE_WIRE_TO_ENG) {
+            phaseIdx = 0;
+            pNorm = p / PHASE_WIRE_TO_ENG;
+          } else if (p < PHASE_ENG_TO_MFG) {
+            phaseIdx = 1;
+            pNorm = (p - PHASE_WIRE_TO_ENG) / (PHASE_ENG_TO_MFG - PHASE_WIRE_TO_ENG);
+          } else {
+            phaseIdx = 2;
+            pNorm = (p - PHASE_ENG_TO_MFG) / (1.0 - PHASE_ENG_TO_MFG);
+          }
+          const frameInPhase = Math.min(
+            FRAMES_PER_PHASE - 1,
+            Math.max(0, Math.floor(pNorm * FRAMES_PER_PHASE))
+          );
+          const reqIdx = phaseIdx * FRAMES_PER_PHASE + frameInPhase;
+
           drawFrame(reqIdx);
           updatePhaseFromProgress(p);
         };
@@ -312,11 +394,16 @@ export default function Process() {
         window.__setProcessProgress = (p) => updateProcessState(p);
         window.__processCanvasTelemetry = () => ({
           totalFrames: TOTAL_FRAMES,
-          loadedFrames: loadedCount,
+          loadedFrames:
+            (phaseSheets[0] ? 30 : 0) +
+            (phaseSheets[1] ? 30 : 0) +
+            (phaseSheets[2] ? 30 : 0),
+          loadedPhases: [!!phaseSheets[0], !!phaseSheets[1], !!phaseSheets[2]],
           lastRenderedIndex,
           targetIndex,
           isMobile,
-          tier: isMobile ? '540p' : '1080p',
+          tier: activeTier,
+          architecture: 'phase-chunked-sprite-sheet',
         });
 
         updateProcessState(0);
@@ -329,9 +416,7 @@ export default function Process() {
     const onResize = () => {
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
-        if (frames[targetIndex] || frames[lastRenderedIndex]) {
-          renderCanvas(frames[targetIndex] || frames[lastRenderedIndex]);
-        }
+        drawFrame(targetIndex);
         init();
         ScrollTrigger.refresh();
       }, 150);
