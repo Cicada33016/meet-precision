@@ -2,13 +2,16 @@
 import { useRef, useEffect, useState, useSyncExternalStore } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { evaluateQualityTier, createBandwidthMonitor, QUALITY_TIERS } from '@/lib/networkDetection';
 import styles from './Process.module.css';
 
 if (typeof window !== 'undefined') {
   gsap.registerPlugin(ScrollTrigger);
 }
 
-/* Narrative Phase Data */
+/* ================================================================
+ *  NARRATIVE PHASE DATA & MILESTONES
+ * ================================================================ */
 const PHASES = [
   {
     number: '01',
@@ -53,6 +56,24 @@ function getReducedMotionServerSnapshot() {
   return false;
 }
 
+/* ================================================================
+ *  TEMPORAL CHUNK ARCHITECTURE SPECIFICATIONS
+ *  Total animation: 595 frames at 60 FPS (~9.92 seconds)
+ *  30 Temporal Chunks (20 frames each, last chunk 15 frames)
+ * ================================================================ */
+const TOTAL_FRAMES = 595;
+const FRAMES_PER_CHUNK = 20;
+const TOTAL_CHUNKS = 30;
+
+const PHASE_WIRE_TO_ENG = 0.38;
+const PHASE_ENG_TO_MFG = 0.72;
+
+const TIER_CONFIG = {
+  low: { cols: 5, rows: 4, width: 480, height: 270, maxCached: 30 },
+  med: { cols: 4, rows: 5, width: 960, height: 540, maxCached: 16 },
+  high: { cols: 4, rows: 5, width: 1920, height: 1080, maxCached: 8 },
+};
+
 export default function Process() {
   const runwayRef = useRef(null);
   const sectionRef = useRef(null);
@@ -75,56 +96,55 @@ export default function Process() {
     const ctx2d = canvas.getContext('2d', { alpha: false });
     if (!ctx2d) return;
 
-    /* ================================================================
-     *  UTILITIES & CONFIGURATION
-     * ================================================================ */
     const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
-    const TOTAL_FRAMES = 90;
-    const FRAMES_PER_PHASE = 30;
-    const COLS = 6;
-    const ROWS = 5;
 
     /* ================================================================
-     *  RESPONSIVE MULTI-TIER SPRITE SHEET PIPELINE
-     *  Low Tier:    480x270 frame (2880x1350 sheet), 501 KB total (Phase 1: 224KB, Phase 2: 130KB, Phase 3: 147KB)
-     *  Med Tier:    640x360 frame (3840x1800 sheet), 1,017 KB total (Phase 1: 505KB, Phase 2: 238KB, Phase 3: 274KB)
-     *  High Tier:   960x540 frame (5760x2700 sheet), 1,924 KB total (Phase 1: 1033KB, Phase 2: 418KB, Phase 3: 472KB)
+     *  TIER DETERMINATION & IN-PLACE QUALITY ENGINE STATE
      * ================================================================ */
-    const isMobile =
-      window.innerWidth <= 768 ||
-      (typeof navigator !== 'undefined' &&
-        navigator.maxTouchPoints > 1 &&
-        window.innerWidth <= 1024);
+    let activeTier =
+      (typeof window !== 'undefined' && window.__INITIAL_QUALITY_TIER) ||
+      'low';
 
-    const isSlowConn =
-      typeof navigator !== 'undefined' &&
-      navigator.connection &&
-      (navigator.connection.saveData ||
-        ['slow-2g', '2g', '3g'].includes(navigator.connection.effectiveType));
+    // LRU Chunk Cache: key = `${tier}:${chunkIdx}` -> { img, tier, chunkIdx, lastUsed }
+    const chunkCache = new Map();
+    const inFlightRequests = new Set();
+    const prefetchQueue = [];
+    const MAX_CONCURRENT_REQUESTS = 2;
+    let activeRequestsCount = 0;
 
-    // Target tier selection: Mobile or Slow -> 'low'; Tablet -> 'med'; Desktop fast -> 'high'
-    let targetTier = 'low';
-    if (!isMobile && !isSlowConn) {
-      targetTier = window.innerWidth <= 1200 ? 'med' : 'high';
-    }
-
-    // Phase sheets storage: index 0 = Phase 1, index 1 = Phase 2, index 2 = Phase 3
-    const phaseSheets = [null, null, null];
-    let activeTier = 'low';
-    let lastRenderedIndex = -1;
     let targetIndex = 0;
+    let lastRenderedIndex = -1;
+    let lastRenderedTier = null;
+    let lastProgress = 0;
+    let scrollDirection = 1; // +1 forward, -1 backward
     let isDestroyed = false;
+    let isCanvasActiveReported = false;
+
+    // Canvas size tracking to prevent layout reads per frame
+    let cachedCw = 0;
+    let cachedCh = 0;
+
+    const updateCanvasDimensions = () => {
+      if (!canvas) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const displayW = canvas.clientWidth || 1280;
+      const displayH = canvas.clientHeight || 720;
+      const targetW = Math.round(displayW * dpr);
+      const targetH = Math.round(displayH * dpr);
+
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+      cachedCw = canvas.width;
+      cachedCh = canvas.height;
+    };
+
+    updateCanvasDimensions();
 
     /* ================================================================
      *  AUTHORITATIVE PHASE SYNCHRONIZATION
-     *  Milestones:
-     *  - 0.00 to 0.38: Wireframe Genesis (Phase 1, frames 0-29)
-     *  - 0.38 to 0.72: Solid CAD Engineering (Phase 2, frames 30-59)
-     *  - 0.72 to 1.00: Physical Machined Component (Phase 3, frames 60-89)
      * ================================================================ */
-    const PHASE_WIRE_TO_ENG = 0.38;
-    const PHASE_ENG_TO_MFG  = 0.72;
-
     const counterNumEl = section.querySelector('[data-counter-num]');
     const phaseActiveNumEl = section.querySelector('[data-phase-active-num]');
     const phaseTitleEl = section.querySelector('[data-phase-title]');
@@ -188,32 +208,21 @@ export default function Process() {
     };
 
     /* ================================================================
-     *  HARDWARE-ACCELERATED CANVAS SPRITE-SHEET RENDERER
-     *  Extracts the exact 16:9 frame from the active phase sprite sheet
-     *  and renders with pixel-perfect object-fit: cover and 52% focal center
+     *  SPRITE FRAME RENDERING ENGINE
+     *  Extracts individual frame from chunk grid with 52% focal center
      * ================================================================ */
-    const renderSpriteFrame = (sheet, frameInPhase) => {
+    const renderSpriteFrame = (sheet, tier, frameInChunk) => {
       if (!sheet || !canvas || isDestroyed) return;
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const displayW = canvas.clientWidth || 1280;
-      const displayH = canvas.clientHeight || 720;
-      const targetW = Math.round(displayW * dpr);
-      const targetH = Math.round(displayH * dpr);
+      const cw = cachedCw || canvas.width;
+      const ch = cachedCh || canvas.height;
+      if (!cw || !ch) return;
 
-      if (canvas.width !== targetW || canvas.height !== targetH) {
-        canvas.width = targetW;
-        canvas.height = targetH;
-      }
-
-      const cw = canvas.width;
-      const ch = canvas.height;
-
-      // Extract frame grid cell (6 cols x 5 rows)
-      const col = frameInPhase % COLS;
-      const row = Math.floor(frameInPhase / COLS);
-      const fw = sheet.naturalWidth / COLS;
-      const fh = sheet.naturalHeight / ROWS;
+      const config = TIER_CONFIG[tier] || TIER_CONFIG.low;
+      const col = frameInChunk % config.cols;
+      const row = Math.floor(frameInChunk / config.cols);
+      const fw = sheet.naturalWidth / config.cols;
+      const fh = sheet.naturalHeight / config.rows;
 
       const sx = col * fw;
       const sy = row * fh;
@@ -239,103 +248,265 @@ export default function Process() {
       }
 
       ctx2d.drawImage(sheet, cropX, cropY, cropW, cropH, 0, 0, cw, ch);
-    };
 
-    /* Draw global frame (0..89) with nearest-loaded fallback */
-    const drawFrame = (requestedIdx) => {
-      if (isDestroyed) return;
-      targetIndex = clamp(requestedIdx, 0, TOTAL_FRAMES - 1);
-
-      // Map global frame index (0..89) to phaseIndex (0..2) and frameInPhase (0..29)
-      const phaseIdx = Math.floor(targetIndex / FRAMES_PER_PHASE);
-      const frameInPhase = targetIndex % FRAMES_PER_PHASE;
-
-      let sheetToDraw = phaseSheets[phaseIdx];
-      let drawFrameInPhase = frameInPhase;
-
-      // Nearest-frame fallback rule: if requested phase is still loading,
-      // fallback to the most recent loaded phase's boundary frame
-      if (!sheetToDraw) {
-        if (phaseIdx === 1 && phaseSheets[0]) {
-          sheetToDraw = phaseSheets[0];
-          drawFrameInPhase = FRAMES_PER_PHASE - 1; // End of Phase 1
-        } else if (phaseIdx === 2) {
-          if (phaseSheets[1]) {
-            sheetToDraw = phaseSheets[1];
-            drawFrameInPhase = FRAMES_PER_PHASE - 1; // End of Phase 2
-          } else if (phaseSheets[0]) {
-            sheetToDraw = phaseSheets[0];
-            drawFrameInPhase = FRAMES_PER_PHASE - 1; // End of Phase 1
-          }
-        }
-      }
-
-      if (sheetToDraw) {
-        renderSpriteFrame(sheetToDraw, drawFrameInPhase);
-        lastRenderedIndex = targetIndex;
+      if (!isCanvasActiveReported) {
+        isCanvasActiveReported = true;
         setIsCanvasActive(true);
       }
     };
 
     /* ================================================================
-     *  PROGRESSIVE ASSET PIPELINE
-     *  1. Immediately fetch Phase 1 Low Sheet (224 KB) -> Frame 0 renders instant.
-     *  2. Seamlessly stream Phase 2 (130 KB) & Phase 3 (147 KB) -> 501 KB total.
-     *  3. For desktop, background upgrade to High Tier sheets.
+     *  BOUNDED LRU CACHING & PROGRESSIVE PREFETCH PIPELINE
      * ================================================================ */
-    const loadPhaseSheet = (tier, phaseNum, callback) => {
-      const img = new Image();
-      img.decoding = 'async';
-      img.src = `/images/process/sheets-${tier}/phase${phaseNum}.webp`;
-      img.onload = () => {
-        if (isDestroyed) return;
-        callback(img);
-      };
-      return img;
+    const evictFromTierCacheIfOverCapacity = (tier, currentChunkIdx) => {
+      const maxLimit = TIER_CONFIG[tier]?.maxCached || 16;
+      const tierEntries = [];
+      for (const [key, entry] of chunkCache.entries()) {
+        if (entry.tier === tier) {
+          tierEntries.push({ key, ...entry });
+        }
+      }
+
+      if (tierEntries.length > maxLimit) {
+        // Sort by distance from current chunk (farthest first) then oldest lastUsed
+        tierEntries.sort((a, b) => {
+          const distA = Math.abs(a.chunkIdx - currentChunkIdx);
+          const distB = Math.abs(b.chunkIdx - currentChunkIdx);
+          if (distB !== distA) return distB - distA;
+          return a.lastUsed - b.lastUsed;
+        });
+
+        const toEvict = tierEntries[0];
+        if (toEvict) {
+          chunkCache.delete(toEvict.key);
+        }
+      }
     };
 
-    // Phase 1 is critical: load immediately
-    loadPhaseSheet('low', 1, (p1Img) => {
-      phaseSheets[0] = p1Img;
-      drawFrame(targetIndex);
+    const processPrefetchQueue = () => {
+      if (isDestroyed || activeRequestsCount >= MAX_CONCURRENT_REQUESTS) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (prefetchQueue.length === 0) return;
 
-      // Stream Phase 2 and Phase 3 sequentially to preserve connection bandwidth
-      loadPhaseSheet('low', 2, (p2Img) => {
-        phaseSheets[1] = p2Img;
-        if (targetIndex >= 30 && targetIndex < 60) {
-          drawFrame(targetIndex);
-        }
+      const item = prefetchQueue.shift();
+      const cacheKey = `${item.tier}:${item.chunkIdx}`;
 
-        loadPhaseSheet('low', 3, (p3Img) => {
-          phaseSheets[2] = p3Img;
-          if (targetIndex >= 60) {
+      if (chunkCache.has(cacheKey) || inFlightRequests.has(cacheKey)) {
+        processPrefetchQueue();
+        return;
+      }
+
+      inFlightRequests.add(cacheKey);
+      activeRequestsCount++;
+
+      const chunkStr = String(item.chunkIdx).padStart(2, '0');
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = `/images/process/chunks-${item.tier}/chunk_${chunkStr}.webp`;
+
+      const onDone = (success) => {
+        inFlightRequests.delete(cacheKey);
+        activeRequestsCount--;
+
+        if (success && !isDestroyed) {
+          chunkCache.set(cacheKey, {
+            img,
+            tier: item.tier,
+            chunkIdx: item.chunkIdx,
+            lastUsed: performance.now(),
+          });
+          evictFromTierCacheIfOverCapacity(item.tier, Math.floor(targetIndex / FRAMES_PER_CHUNK));
+
+          // If the loaded chunk corresponds to the current scrub position, render it immediately
+          const currentChunk = Math.floor(targetIndex / FRAMES_PER_CHUNK);
+          if (item.chunkIdx === currentChunk) {
             drawFrame(targetIndex);
           }
+        }
 
-          // Background progressive upgrade to target tier (med or high) if fast desktop
-          if (targetTier !== 'low') {
-            loadPhaseSheet(targetTier, 1, (hi1) => {
-              phaseSheets[0] = hi1;
-              activeTier = targetTier;
-              if (targetIndex < 30) drawFrame(targetIndex);
+        processPrefetchQueue();
+      };
 
-              loadPhaseSheet(targetTier, 2, (hi2) => {
-                phaseSheets[1] = hi2;
-                if (targetIndex >= 30 && targetIndex < 60) drawFrame(targetIndex);
+      img.onload = () => onDone(true);
+      img.onerror = () => onDone(false);
 
-                loadPhaseSheet(targetTier, 3, (hi3) => {
-                  phaseSheets[2] = hi3;
-                  if (targetIndex >= 60) drawFrame(targetIndex);
-                });
-              });
-            });
+      // Run any pending parallel fetch
+      processPrefetchQueue();
+    };
+
+    const scheduleChunkPrefetch = (tier, chunkIdx, isUrgent = false) => {
+      if (chunkIdx < 0 || chunkIdx >= TOTAL_CHUNKS) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const cacheKey = `${tier}:${chunkIdx}`;
+      if (chunkCache.has(cacheKey) || inFlightRequests.has(cacheKey)) return;
+
+      if (isUrgent) {
+        prefetchQueue.unshift({ tier, chunkIdx });
+      } else {
+        // Prevent duplicate queue entries
+        if (!prefetchQueue.some((q) => q.tier === tier && q.chunkIdx === chunkIdx)) {
+          prefetchQueue.push({ tier, chunkIdx });
+        }
+      }
+      processPrefetchQueue();
+    };
+
+    const schedulePredictivePrefetch = (currentChunk) => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+      const targets = [];
+      targets.push(currentChunk);
+
+      if (scrollDirection >= 0) {
+        // Forward: prefetch ahead
+        targets.push(currentChunk + 1, currentChunk + 2, currentChunk + 3, currentChunk - 1);
+      } else {
+        // Reverse: in-memory scrub, only verify loaded immediate previous chunks
+        targets.push(currentChunk - 1, currentChunk - 2);
+      }
+
+      for (const idx of targets) {
+        if (idx >= 0 && idx < TOTAL_CHUNKS) {
+          scheduleChunkPrefetch(activeTier, idx, idx === currentChunk);
+        }
+      }
+    };
+
+    /* ================================================================
+     *  DETERMINISTIC NEAREST-FRAME CANVAS RENDERER
+     *  Never freezes, never black/blank canvas
+     * ================================================================ */
+    const drawFrame = (requestedIdx) => {
+      if (isDestroyed) return;
+      targetIndex = clamp(requestedIdx, 0, TOTAL_FRAMES - 1);
+
+      const targetChunk = Math.floor(targetIndex / FRAMES_PER_CHUNK);
+      const frameInChunk = targetIndex % FRAMES_PER_CHUNK;
+
+      // 1. Check exact chunk in active tier
+      const activeKey = `${activeTier}:${targetChunk}`;
+      let cached = chunkCache.get(activeKey);
+      let renderTier = activeTier;
+      let renderFrameInChunk = frameInChunk;
+
+      if (cached) {
+        cached.lastUsed = performance.now();
+      } else {
+        // 2. Check fallback tier (e.g. low tier if med/high is pending)
+        const lowKey = `low:${targetChunk}`;
+        const lowCached = chunkCache.get(lowKey);
+        if (lowCached) {
+          cached = lowCached;
+          renderTier = 'low';
+          lowCached.lastUsed = performance.now();
+        } else {
+          // 3. Search outward radius for nearest loaded chunk (deterministic fallback)
+          for (let r = 1; r < TOTAL_CHUNKS; r++) {
+            const prev = targetChunk - r;
+            const next = targetChunk + r;
+
+            if (prev >= 0) {
+              const prevKey = `${activeTier}:${prev}`;
+              const prevLowKey = `low:${prev}`;
+              cached = chunkCache.get(prevKey) || chunkCache.get(prevLowKey);
+              if (cached) {
+                renderTier = cached.tier;
+                renderFrameInChunk = FRAMES_PER_CHUNK - 1; // Last frame of earlier chunk
+                break;
+              }
+            }
+
+            if (next < TOTAL_CHUNKS) {
+              const nextKey = `${activeTier}:${next}`;
+              const nextLowKey = `low:${next}`;
+              cached = chunkCache.get(nextKey) || chunkCache.get(nextLowKey);
+              if (cached) {
+                renderTier = cached.tier;
+                renderFrameInChunk = 0; // First frame of later chunk
+                break;
+              }
+            }
           }
-        });
-      });
+        }
+
+        // Trigger urgent fetch for the missing chunk only if online
+        if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+          scheduleChunkPrefetch(activeTier, targetChunk, true);
+        }
+      }
+
+      if (cached && cached.img) {
+        renderSpriteFrame(cached.img, renderTier, renderFrameInChunk);
+        lastRenderedIndex = targetIndex;
+        lastRenderedTier = renderTier;
+      }
+
+      // Schedule predictive background prefetch ahead of scroll
+      schedulePredictivePrefetch(targetChunk);
+    };
+
+    /* ================================================================
+     *  CRITICAL STARTUP BOOTSTRAP
+     * ================================================================ */
+    scheduleChunkPrefetch(activeTier, 0, true);
+    scheduleChunkPrefetch(activeTier, 1, false);
+
+    // If starting on higher tier, also ensure low tier chunk 0 is available as backup
+    if (activeTier !== 'low') {
+      scheduleChunkPrefetch('low', 0, false);
+    }
+
+    /* ================================================================
+     *  HOT QUALITY SWITCHING & SUSTAINED BANDWIDTH MONITORING
+     *  Upgrade in-place with zero page reload and zero scroll jump
+     * ================================================================ */
+    const stopBandwidthMonitor = createBandwidthMonitor({
+      onUpgradeCandidate: ({ speed, rtt }) => {
+        if (isDestroyed) return;
+        const width = window.innerWidth;
+        const dpr = window.devicePixelRatio || 1;
+        const isMobile = width <= 768;
+
+        if (isMobile) return; // Keep mobile on LOW for guaranteed zero-stall smoothness
+
+        let nextTier = activeTier;
+        if (activeTier === 'low') {
+          nextTier = width >= 1440 && dpr >= 1.25 && speed >= 12 ? 'high' : 'med';
+        } else if (activeTier === 'med' && width >= 1440 && dpr >= 1.25 && speed >= 15) {
+          nextTier = 'high';
+        }
+
+        if (nextTier !== activeTier) {
+          const currentChunk = Math.floor(targetIndex / FRAMES_PER_CHUNK);
+          // Prefetch the new tier's current chunk urgently
+          scheduleChunkPrefetch(nextTier, currentChunk, true);
+          scheduleChunkPrefetch(nextTier, currentChunk + 1, false);
+
+          // Once the current chunk in nextTier is loaded, seamlessly switch active tier
+          const checkInterval = setInterval(() => {
+            if (isDestroyed) {
+              clearInterval(checkInterval);
+              return;
+            }
+            if (chunkCache.has(`${nextTier}:${currentChunk}`)) {
+              clearInterval(checkInterval);
+              activeTier = nextTier;
+              drawFrame(targetIndex); // In-place hot swap!
+            }
+          }, 100);
+
+          setTimeout(() => clearInterval(checkInterval), 6000);
+        }
+      },
+      onDowngradeAlert: () => {
+        // Graceful handling: stop downloading higher-tier chunks,
+        // but preserve already-downloaded chunks so local playback does not jump backward
+        prefetchQueue.length = 0;
+      },
     });
 
     /* ================================================================
-     *  GSAP SCROLLTRIGGER PROGRESS RECEIVER
+     *  GSAP SCROLLTRIGGER PROGRESS RECEIVER (60 FPS MAPPING)
      * ================================================================ */
     let ctx;
 
@@ -345,24 +516,28 @@ export default function Process() {
       ctx = gsap.context(() => {
         const updateProcessState = (progressRaw) => {
           const p = clamp(progressRaw, 0, 1);
-          // Precise phase progress mapping across milestones:
-          let phaseIdx = 0;
-          let pNorm = 0;
+
+          // Direction tracking for predictive prefetching
+          scrollDirection = p >= lastProgress ? 1 : -1;
+          lastProgress = p;
+
+          // Precise phase progress mapping across milestones (595 frames total):
+          // Phase 1 (Wireframe): progress 0.00 to 0.38 -> frames 0 to 225
+          // Phase 2 (Engineer): progress 0.38 to 0.72 -> frames 226 to 427
+          // Phase 3 (Manufacture): progress 0.72 to 1.00 -> frames 428 to 594
+          let reqIdx = 0;
           if (p < PHASE_WIRE_TO_ENG) {
-            phaseIdx = 0;
-            pNorm = p / PHASE_WIRE_TO_ENG;
+            const pNorm = p / PHASE_WIRE_TO_ENG;
+            reqIdx = Math.round(pNorm * 225);
           } else if (p < PHASE_ENG_TO_MFG) {
-            phaseIdx = 1;
-            pNorm = (p - PHASE_WIRE_TO_ENG) / (PHASE_ENG_TO_MFG - PHASE_WIRE_TO_ENG);
+            const pNorm = (p - PHASE_WIRE_TO_ENG) / (PHASE_ENG_TO_MFG - PHASE_WIRE_TO_ENG);
+            reqIdx = 226 + Math.round(pNorm * (427 - 226));
           } else {
-            phaseIdx = 2;
-            pNorm = (p - PHASE_ENG_TO_MFG) / (1.0 - PHASE_ENG_TO_MFG);
+            const pNorm = (p - PHASE_ENG_TO_MFG) / (1.0 - PHASE_ENG_TO_MFG);
+            reqIdx = 428 + Math.round(pNorm * (594 - 428));
           }
-          const frameInPhase = Math.min(
-            FRAMES_PER_PHASE - 1,
-            Math.max(0, Math.floor(pNorm * FRAMES_PER_PHASE))
-          );
-          const reqIdx = phaseIdx * FRAMES_PER_PHASE + frameInPhase;
+
+          reqIdx = clamp(reqIdx, 0, TOTAL_FRAMES - 1);
 
           drawFrame(reqIdx);
           updatePhaseFromProgress(p);
@@ -391,19 +566,20 @@ export default function Process() {
         });
 
         ScrollTrigger.sort();
+
+        // Global telemetry and test hooks
         window.__setProcessProgress = (p) => updateProcessState(p);
         window.__processCanvasTelemetry = () => ({
           totalFrames: TOTAL_FRAMES,
-          loadedFrames:
-            (phaseSheets[0] ? 30 : 0) +
-            (phaseSheets[1] ? 30 : 0) +
-            (phaseSheets[2] ? 30 : 0),
-          loadedPhases: [!!phaseSheets[0], !!phaseSheets[1], !!phaseSheets[2]],
+          framesPerChunk: FRAMES_PER_CHUNK,
+          totalChunks: TOTAL_CHUNKS,
+          cachedChunksCount: chunkCache.size,
+          cachedChunkKeys: Array.from(chunkCache.keys()),
           lastRenderedIndex,
+          lastRenderedTier,
+          activeTier,
           targetIndex,
-          isMobile,
-          tier: activeTier,
-          architecture: 'phase-chunked-sprite-sheet',
+          architecture: '60fps-temporal-chunked-adaptive-streaming',
         });
 
         updateProcessState(0);
@@ -416,6 +592,7 @@ export default function Process() {
     const onResize = () => {
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
+        updateCanvasDimensions();
         drawFrame(targetIndex);
         init();
         ScrollTrigger.refresh();
@@ -434,6 +611,7 @@ export default function Process() {
       isDestroyed = true;
       window.removeEventListener('resize', onResize);
       clearTimeout(resizeTimer);
+      stopBandwidthMonitor();
 
       delete window.__setProcessProgress;
       delete window.__processCanvasTelemetry;

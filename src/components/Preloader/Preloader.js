@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { evaluateQualityTier } from '@/lib/networkDetection';
 import styles from './Preloader.module.css';
 
 export default function Preloader() {
@@ -8,7 +9,27 @@ export default function Preloader() {
   const [shouldRender, setShouldRender] = useState(true);
 
   useEffect(() => {
-    // If user prefers reduced motion, dismiss immediately
+    // 1. Enforce manual scroll restoration & immediate top reset
+    if (typeof window !== 'undefined') {
+      try {
+        if ('scrollRestoration' in window.history) {
+          window.history.scrollRestoration = 'manual';
+        }
+        window.scrollTo(0, 0);
+      } catch (e) {}
+
+      const onPageShow = () => {
+        try {
+          if ('scrollRestoration' in window.history) {
+            window.history.scrollRestoration = 'manual';
+          }
+          window.scrollTo(0, 0);
+        } catch (e) {}
+      };
+      window.addEventListener('pageshow', onPageShow);
+    }
+
+    // 2. Reduced motion check: dismiss immediately if requested
     if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const rafId = requestAnimationFrame(() => {
         setIsLoaded(true);
@@ -17,10 +38,17 @@ export default function Preloader() {
       return () => cancelAnimationFrame(rafId);
     }
 
-    const timer1 = setTimeout(() => setProgress(55), 80);
-    const timer2 = setTimeout(() => setProgress(90), 180);
+    let isCancelled = false;
 
     const handleComplete = () => {
+      if (typeof window !== 'undefined') {
+        try {
+          if ('scrollRestoration' in window.history) {
+            window.history.scrollRestoration = 'manual';
+          }
+          window.scrollTo(0, 0);
+        } catch (e) {}
+      }
       setProgress(100);
       setTimeout(() => {
         setIsLoaded(true);
@@ -28,27 +56,39 @@ export default function Preloader() {
       }, 150);
     };
 
-    // Complete on DOM interactive/complete rather than waiting for heavy media in window.load
-    if (typeof document !== 'undefined' && (document.readyState === 'interactive' || document.readyState === 'complete')) {
-      const initTimer = setTimeout(handleComplete, 300);
-      return () => {
-        clearTimeout(timer1);
-        clearTimeout(timer2);
-        clearTimeout(initTimer);
-      };
-    } else if (typeof window !== 'undefined') {
-      document.addEventListener('DOMContentLoaded', handleComplete, { once: true });
-      window.addEventListener('load', handleComplete, { once: true });
-      // Strict failsafe ensuring loader never blocks user interaction regardless of network conditions
-      const failsafe = setTimeout(handleComplete, 800);
-      return () => {
-        document.removeEventListener('DOMContentLoaded', handleComplete);
-        window.removeEventListener('load', handleComplete);
-        clearTimeout(timer1);
-        clearTimeout(timer2);
-        clearTimeout(failsafe);
+    // 3. Network Detection & Critical Startup Chunk Preload
+    async function initStartup() {
+      setProgress(35);
+      const evalResult = await evaluateQualityTier();
+      if (isCancelled) return;
+
+      const detectedTier = evalResult.tier || 'low';
+      if (typeof window !== 'undefined') {
+        window.__INITIAL_QUALITY_TIER = detectedTier;
+        window.__qualityDetectionResult = evalResult;
+      }
+      setProgress(70);
+
+      // Preload critical Chunk 00
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = `/images/process/chunks-${detectedTier}/chunk_00.webp`;
+      img.onload = img.onerror = () => {
+        if (isCancelled) return;
+        setProgress(95);
+        handleComplete();
       };
     }
+
+    initStartup();
+
+    // Strict failsafe ensuring loader never blocks user interaction
+    const failsafe = setTimeout(handleComplete, 1200);
+
+    return () => {
+      isCancelled = true;
+      clearTimeout(failsafe);
+    };
   }, []);
 
   if (!shouldRender) return null;
