@@ -53,100 +53,6 @@ function getReducedMotionServerSnapshot() {
   return false;
 }
 
-/* ================================================================
- *  DETERMINISTIC ASSET CACHE & FULL BLOB DOWNLOAD PIPELINE
- *  Guarantees Section 1 video is 100% locally downloaded & converted to
- *  a local Blob URL before ScrollTrigger scrubbing depends on it.
- * ================================================================ */
-const CACHE_NAME = 'mp-transformation-v1';
-const FWD_ASSET_URL = '/videos/transformation.mp4';
-const REV_ASSET_URL = '/videos/transformation-reverse.mp4';
-
-let forwardAssetPromise = null;
-let reverseAssetPromise = null;
-let forwardBlobUrl = null;
-let reverseBlobUrl = null;
-
-async function loadAssetAsBlobUrl(url) {
-  // 1. Check browser Cache API first
-  if (typeof window !== 'undefined' && 'caches' in window) {
-    try {
-      const cache = await caches.open(CACHE_NAME);
-      const cachedResponse = await cache.match(url);
-      if (cachedResponse && cachedResponse.ok) {
-        const blob = await cachedResponse.blob();
-        if (blob && blob.size > 0) {
-          return URL.createObjectURL(blob);
-        }
-      }
-    } catch (e) {
-      console.warn(`[Process] Cache API read error for ${url}:`, e);
-    }
-  }
-
-  // 2. Fetch complete asset over HTTP
-  const response = await fetch(url, {
-    method: 'GET',
-    credentials: 'same-origin',
-  });
-
-  if (!response.ok) {
-    throw new Error(`Failed to fetch ${url}: HTTP ${response.status}`);
-  }
-
-  // 3. Store clone in Cache API if supported
-  if (typeof window !== 'undefined' && 'caches' in window) {
-    try {
-      const cache = await caches.open(CACHE_NAME);
-      await cache.put(url, response.clone());
-    } catch (e) {
-      console.warn(`[Process] Cache API write error for ${url}:`, e);
-    }
-  }
-
-  // 4. Consume complete response body as Blob
-  const blob = await response.blob();
-  return URL.createObjectURL(blob);
-}
-
-function getForwardAsset() {
-  if (forwardBlobUrl) {
-    return Promise.resolve(forwardBlobUrl);
-  }
-  if (!forwardAssetPromise) {
-    forwardAssetPromise = loadAssetAsBlobUrl(FWD_ASSET_URL)
-      .then((blobUrl) => {
-        forwardBlobUrl = blobUrl;
-        return blobUrl;
-      })
-      .catch((err) => {
-        console.warn('[Process] Forward asset full download error:', err);
-        forwardAssetPromise = null; // Allow retry on failure
-        throw err;
-      });
-  }
-  return forwardAssetPromise;
-}
-
-function getReverseAsset() {
-  if (reverseBlobUrl) {
-    return Promise.resolve(reverseBlobUrl);
-  }
-  if (!reverseAssetPromise) {
-    reverseAssetPromise = loadAssetAsBlobUrl(REV_ASSET_URL)
-      .then((blobUrl) => {
-        reverseBlobUrl = blobUrl;
-        return blobUrl;
-      })
-      .catch((err) => {
-        console.warn('[Process] Reverse asset full download error:', err);
-        reverseAssetPromise = null;
-        throw err;
-      });
-  }
-  return reverseAssetPromise;
-}
-
 export default function Process() {
   const runwayRef = useRef(null);
   const sectionRef = useRef(null);
@@ -284,49 +190,35 @@ export default function Process() {
     };
 
     /* ================================================================
-     *  ADAPTIVE ASSET PRELOAD & DUAL VIDEO READINESS
+     *  DUAL VIDEO READINESS
      * ================================================================ */
     let fwdReady = false;
     let revReady = false;
-    let pipelineStarted = false;
 
-    let proximityObserver = null;
-    let initTimeoutId = null;
-
-    const checkFwdReady = () => {
-      return Boolean(fwdVideo && fwdVideo.src) && fwdVideo.readyState >= 1 && Number.isFinite(fwdVideo.duration) && fwdVideo.duration > 0;
-    };
-
-    const checkRevReady = () => {
-      return Boolean(revVideo && revVideo.src) && revVideo.readyState >= 1 && Number.isFinite(revVideo.duration) && revVideo.duration > 0;
+    const checkBothReady = () => {
+      return (
+        fwdVideo.readyState >= 1 &&
+        Number.isFinite(fwdVideo.duration) &&
+        fwdVideo.duration > 0 &&
+        revVideo.readyState >= 1 &&
+        Number.isFinite(revVideo.duration) &&
+        revVideo.duration > 0
+      );
     };
 
     const markReady = () => {
       if (S.state === 'ERROR' || S.state === 'DESTROYED') return;
-      if (checkFwdReady()) fwdReady = true;
-      if (checkRevReady()) revReady = true;
+      if (fwdVideo.readyState >= 1 && Number.isFinite(fwdVideo.duration)) fwdReady = true;
+      if (revVideo.readyState >= 1 && Number.isFinite(revVideo.duration)) revReady = true;
 
-      // Forward playback strictly requires fwdReady; decoupled from reverse video download
-      const isReadyForActive = activeLayer === 'rev' ? revReady : fwdReady;
-      if (isReadyForActive) {
+      if (fwdReady && revReady) {
         S.videoReady = true;
         if (S.state === 'IDLE') {
           S.state = 'SYNCHRONIZED';
         }
         const dur = finiteOr(fwdVideo.duration, 10);
         S.targetTime = clamp(S.scrollProgress * dur, 0, dur);
-        if (activeLayer === 'fwd') {
-          try {
-            fwdVideo.currentTime = S.targetTime;
-          } catch {}
-          S.actualTime = S.targetTime;
-        } else {
-          const revDur = finiteOr(revVideo.duration, dur);
-          try {
-            revVideo.currentTime = clamp(revDur - S.targetTime, 0, revDur);
-          } catch {}
-          S.actualTime = S.targetTime;
-        }
+        S.actualTime = finiteOr(fwdVideo.currentTime);
         updatePhaseFromActualTime();
       }
     };
@@ -370,7 +262,7 @@ export default function Process() {
     revVideo.style.opacity = '0';
     revVideo.style.zIndex = '1';
 
-    if (checkFwdReady() || checkRevReady()) {
+    if (checkBothReady()) {
       markReady();
     }
 
@@ -384,74 +276,6 @@ export default function Process() {
     revVideo.addEventListener('error', onVideoError);
     revVideo.addEventListener('seeked', onRevSeeked);
 
-    /* ── Deterministic Full Asset Loading Pipeline ── */
-    const startAssetPipeline = () => {
-      if (pipelineStarted || S.state === 'DESTROYED') return;
-      pipelineStarted = true;
-
-      // 1. Download primary forward asset completely first
-      getForwardAsset()
-        .then((blobUrl) => {
-          if (S.state === 'DESTROYED') return;
-          if (fwdVideo && fwdVideo.src !== blobUrl) {
-            fwdVideo.src = blobUrl;
-            if (checkFwdReady()) {
-              markReady();
-            }
-          }
-          // 2. Once forward asset is ready and local, download reverse asset sequentially
-          getReverseAsset()
-            .then((revBlobUrl) => {
-              if (S.state === 'DESTROYED') return;
-              if (revVideo && revVideo.src !== revBlobUrl) {
-                revVideo.src = revBlobUrl;
-                if (checkRevReady()) {
-                  markReady();
-                }
-              }
-            })
-            .catch((err) => {
-              console.warn('[Process] Reverse asset load error:', err);
-            });
-        })
-        .catch((err) => {
-          console.warn('[Process] Forward asset load error:', err);
-          // Allow re-trying on next scroll if it failed
-          pipelineStarted = false;
-        });
-    };
-
-    // Protect Hero LCP: begin downloading forward asset right after initial mount/paint
-    if (typeof document !== 'undefined') {
-      if (document.readyState === 'complete') {
-        startAssetPipeline();
-      } else {
-        window.addEventListener('load', startAssetPipeline, { once: true });
-        initTimeoutId = setTimeout(startAssetPipeline, 150);
-      }
-    }
-
-    // Proximity observer: start immediately if user scrolls toward Section 1 early
-    if (typeof IntersectionObserver !== 'undefined' && runway) {
-      proximityObserver = new IntersectionObserver(
-        (entries) => {
-          const entry = entries[0];
-          if (entry && entry.isIntersecting) {
-            startAssetPipeline();
-            if (proximityObserver) {
-              proximityObserver.disconnect();
-              proximityObserver = null;
-            }
-          }
-        },
-        {
-          rootMargin: '1000px 0px 400px 0px',
-          threshold: 0,
-        }
-      );
-      proximityObserver.observe(runway);
-    }
-
     /* ================================================================
      *  PLAYBACK CONTROLLERS (SYMMETRICAL NATIVE PLAYBACK)
      * ================================================================ */
@@ -459,7 +283,7 @@ export default function Process() {
     let revPlayPromise = null;
 
     const safePlayFwd = () => {
-      if (!fwdVideo || !S.videoReady || !fwdReady || S.state === 'ERROR' || S.state === 'DESTROYED') return;
+      if (!fwdVideo || !S.videoReady || S.state === 'ERROR' || S.state === 'DESTROYED') return;
       if (S.scrollDirection === 'BACKWARD') return;
       const dur = finiteOr(fwdVideo.duration, 10);
       if (dur > 0 && fwdVideo.currentTime >= dur - 0.04) {
@@ -498,7 +322,7 @@ export default function Process() {
     };
 
     const safePlayRev = () => {
-      if (!revVideo || !S.videoReady || !revReady || S.state === 'ERROR' || S.state === 'DESTROYED') return;
+      if (!revVideo || !S.videoReady || S.state === 'ERROR' || S.state === 'DESTROYED') return;
       if (S.scrollDirection === 'FORWARD') return;
       const dur = finiteOr(revVideo.duration, 10);
       if (dur > 0 && revVideo.currentTime >= dur - 0.04) {
@@ -542,11 +366,6 @@ export default function Process() {
     const switchToReverse = () => {
       if (activeLayer === 'rev') return;
       safePauseFwd();
-
-      if (!revReady || !revVideo || revVideo.readyState < 1) {
-        // Maintain forward layer visible to preserve valid visual state until reverse is ready
-        return;
-      }
 
       const token = ++switchToken;
       const dur = finiteOr(fwdVideo.duration, 10);
@@ -592,10 +411,6 @@ export default function Process() {
     const switchToForward = () => {
       if (activeLayer === 'fwd') return;
       safePauseRev();
-
-      if (!fwdReady || !fwdVideo || fwdVideo.readyState < 1) {
-        return;
-      }
 
       const token = ++switchToken;
       const dur = finiteOr(revVideo.duration, 10);
@@ -699,39 +514,6 @@ export default function Process() {
       if (S.state === 'DESTROYED') return;
       loopId = requestAnimationFrame(controllerLoop);
 
-      // Telemetry HUD for precision monitoring (available continuously)
-      if (typeof window !== 'undefined') {
-        window.__processDualVideoTelemetry = {
-          activeLayer,
-          scrollDirection: S.scrollDirection,
-          scrollProgress: parseFloat(S.scrollProgress.toFixed(4)),
-          canonicalTime: parseFloat(S.actualTime.toFixed(3)),
-          fwdTime: fwdVideo ? parseFloat(finiteOr(fwdVideo.currentTime).toFixed(3)) : 0,
-          revTime: revVideo ? parseFloat(finiteOr(revVideo.currentTime).toFixed(3)) : 0,
-          fwdPaused: fwdVideo ? fwdVideo.paused : true,
-          revPaused: revVideo ? revVideo.paused : true,
-          fwdRate: fwdVideo ? parseFloat(fwdVideo.playbackRate.toFixed(2)) : 1,
-          revRate: revVideo ? parseFloat(revVideo.playbackRate.toFixed(2)) : 1,
-          fwdSeekCount,
-          revSeekCount,
-          renderedFramesFwd,
-          renderedFramesRev,
-          fwdReady,
-          revReady,
-          videoReady: S.videoReady,
-        };
-        // Backwards compatibility for reverse profile tests
-        const dur = finiteOr(fwdVideo?.duration, 10);
-        window.__processReverseTelemetry = {
-          latestReverseTarget: activeLayer === 'rev' ? (1 - S.scrollProgress) * dur : -1,
-          actualTime: S.actualTime,
-          diff: 0,
-          scrollDirection: S.scrollDirection,
-          reverseSeekInFlight: false,
-          state: S.state,
-        };
-      }
-
       if (!S.videoReady || S.state === 'ERROR') return;
 
       const now = timestamp || performance.now();
@@ -742,18 +524,47 @@ export default function Process() {
       if (activeLayer === 'fwd') {
         const curFwd = finiteOr(fwdVideo.currentTime);
         // Synchronize directly if paused, if rvfc is unsupported, or during fast scrub if rvfc presentation drops behind
-        if (!fwdVideo.seeking && (fwdVideo.paused || !('requestVideoFrameCallback' in fwdVideo) || Math.abs(curFwd - S.actualTime) > 0.15)) {
+        if (fwdVideo.paused || !('requestVideoFrameCallback' in fwdVideo) || Math.abs(curFwd - S.actualTime) > 0.15) {
           S.actualTime = curFwd;
         }
       } else {
         const curRev = clamp(dur - finiteOr(revVideo.currentTime), 0, dur);
-        if (!revVideo.seeking && (revVideo.paused || !('requestVideoFrameCallback' in revVideo) || Math.abs(curRev - S.actualTime) > 0.15)) {
+        if (revVideo.paused || !('requestVideoFrameCallback' in revVideo) || Math.abs(curRev - S.actualTime) > 0.15) {
           S.actualTime = curRev;
         }
       }
 
       // Continuously synchronize active phase with current visual position
       updatePhaseFromActualTime();
+
+      // Telemetry HUD for precision monitoring
+      if (typeof window !== 'undefined') {
+        window.__processDualVideoTelemetry = {
+          activeLayer,
+          scrollDirection: S.scrollDirection,
+          scrollProgress: parseFloat(S.scrollProgress.toFixed(4)),
+          canonicalTime: parseFloat(S.actualTime.toFixed(3)),
+          fwdTime: parseFloat(finiteOr(fwdVideo.currentTime).toFixed(3)),
+          revTime: parseFloat(finiteOr(revVideo.currentTime).toFixed(3)),
+          fwdPaused: fwdVideo.paused,
+          revPaused: revVideo.paused,
+          fwdRate: parseFloat(fwdVideo.playbackRate.toFixed(2)),
+          revRate: parseFloat(revVideo.playbackRate.toFixed(2)),
+          fwdSeekCount,
+          revSeekCount,
+          renderedFramesFwd,
+          renderedFramesRev,
+        };
+        // Backwards compatibility for reverse profile tests
+        window.__processReverseTelemetry = {
+          latestReverseTarget: activeLayer === 'rev' ? (1 - S.scrollProgress) * dur : -1,
+          actualTime: S.actualTime,
+          diff: 0,
+          scrollDirection: S.scrollDirection,
+          reverseSeekInFlight: false,
+          state: S.state,
+        };
+      }
 
       // ── Direction-Agnostic Target Calculation (Progress Clamped 0 to 1) ──
       const p = clamp(S.scrollProgress, 0, 1);
@@ -925,27 +736,21 @@ export default function Process() {
           if (p < S.scrollProgress - 0.0001) {
             if (S.scrollDirection !== 'BACKWARD') {
               S.scrollDirection = 'BACKWARD';
-              if (S.videoReady && revReady) {
-                switchToReverse();
-              }
+              switchToReverse();
             }
           } else if (p > S.scrollProgress + 0.0001) {
             if (S.scrollDirection !== 'FORWARD') {
               S.scrollDirection = 'FORWARD';
-              if (S.videoReady) {
-                switchToForward();
-              }
+              switchToForward();
             }
           }
 
           S.scrollProgress = p;
           S.lastScrollTimestamp = now;
 
-          if (S.videoReady && fwdVideo) {
-            const dur = finiteOr(fwdVideo.duration, 10);
-            if (dur > 0) {
-              S.targetTime = p * dur;
-            }
+          const dur = finiteOr(fwdVideo.duration, 10);
+          if (dur > 0) {
+            S.targetTime = p * dur;
           }
         };
 
@@ -957,11 +762,7 @@ export default function Process() {
           end: 'bottom bottom',
           scrub: 0.3, // FROZEN FORWARD BASELINE
           invalidateOnRefresh: true,
-          onEnter: () => {
-            startAssetPipeline();
-          },
           onUpdate: (self) => {
-            if (!pipelineStarted) startAssetPipeline();
             updateProcessState(self.progress);
           },
           onLeave: (self) => {
@@ -969,16 +770,14 @@ export default function Process() {
             updateProcessState(1.0);
             safePauseFwd();
             safePauseRev();
-            if (S.videoReady && fwdVideo) {
-              const dur = finiteOr(fwdVideo.duration, 10);
-              try { fwdVideo.currentTime = dur; } catch {}
-              try { revVideo.currentTime = 0; } catch {}
-              S.targetTime = dur;
-              if (fwdVideo.currentTime >= dur - 0.05 && !fwdVideo.seeking) {
-                S.actualTime = dur;
-                S.state = 'SYNCHRONIZED';
-                updatePhaseFromActualTime();
-              }
+            const dur = finiteOr(fwdVideo.duration, 10);
+            try { fwdVideo.currentTime = dur; } catch {}
+            try { revVideo.currentTime = 0; } catch {}
+            S.targetTime = dur;
+            if (fwdVideo.currentTime >= dur - 0.05 && !fwdVideo.seeking) {
+              S.actualTime = dur;
+              S.state = 'SYNCHRONIZED';
+              updatePhaseFromActualTime();
             }
           },
           onLeaveBack: (self) => {
@@ -986,23 +785,20 @@ export default function Process() {
             updateProcessState(0.0);
             safePauseFwd();
             safePauseRev();
-            if (S.videoReady && fwdVideo) {
-              try { fwdVideo.currentTime = 0; } catch {}
-              const dur = finiteOr(fwdVideo.duration, 10);
-              try { revVideo.currentTime = dur; } catch {}
-              S.targetTime = 0;
-              if (fwdVideo.currentTime <= 0.05 && !fwdVideo.seeking) {
-                S.actualTime = 0;
-                S.state = 'SYNCHRONIZED';
-                updatePhaseFromActualTime();
-              }
+            try { fwdVideo.currentTime = 0; } catch {}
+            const dur = finiteOr(fwdVideo.duration, 10);
+            try { revVideo.currentTime = dur; } catch {}
+            S.targetTime = 0;
+            if (fwdVideo.currentTime <= 0.05 && !fwdVideo.seeking) {
+              S.actualTime = 0;
+              S.state = 'SYNCHRONIZED';
+              updatePhaseFromActualTime();
             }
           },
           onEnterBack: (self) => {
-            // Re-entering from bottom: switch to reverse layer if ready
-            startAssetPipeline();
+            // Re-entering from bottom: switch to reverse layer
             updateProcessState(self.progress);
-            if (self.progress < 0.999 && revReady) {
+            if (self.progress < 0.999) {
               switchToReverse();
             }
           },
@@ -1050,17 +846,6 @@ export default function Process() {
       fwdPlayPromise = null;
       revPlayPromise = null;
 
-      if (proximityObserver) {
-        proximityObserver.disconnect();
-        proximityObserver = null;
-      }
-      if (initTimeoutId) {
-        clearTimeout(initTimeoutId);
-      }
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('load', startAssetPipeline);
-      }
-
       fwdVideo.removeEventListener('loadedmetadata', onFwdMetadata);
       fwdVideo.removeEventListener('canplay', onFwdCanPlay);
       fwdVideo.removeEventListener('error', onVideoError);
@@ -1101,18 +886,22 @@ export default function Process() {
         <div className={styles.videoStage}>
           <video
             ref={fwdVideoRef}
+            src="/videos/transformation.mp4"
             poster="/images/process-poster.jpg"
             className={styles.processVideo}
             muted
             playsInline
+            preload="metadata"
             disablePictureInPicture
             aria-label="3-phase transformation: wireframe to engineered CAD to photorealistic machined component"
           />
           <video
             ref={revVideoRef}
+            src="/videos/transformation-reverse.mp4"
             className={styles.processVideo}
             muted
             playsInline
+            preload="metadata"
             disablePictureInPicture
             aria-hidden="true"
           />

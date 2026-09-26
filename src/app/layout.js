@@ -1,5 +1,4 @@
 import './globals.css';
-import ScrollRestoration from '@/components/ScrollRestoration/ScrollRestoration';
 
 const siteUrl = 'https://meetprecision.com';
 
@@ -238,29 +237,11 @@ export default function RootLayout({ children }) {
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <script
-          id="scroll-restoration-reset"
-          dangerouslySetInnerHTML={{
-            __html: `
-              try {
-                if ('scrollRestoration' in history) {
-                  history.scrollRestoration = 'manual';
-                }
-                if (!window.location.hash || window.location.hash === '#' || window.location.hash === '#top' || window.location.hash === '#home') {
-                  window.scrollTo(0, 0);
-                  if (document.documentElement) document.documentElement.scrollTop = 0;
-                  if (document.body) document.body.scrollTop = 0;
-                }
-              } catch (e) {}
-            `,
-          }}
-        />
-        <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
         />
       </head>
       <body>
-        <ScrollRestoration />
         <a href="#main-content" className="skip-to-content">
           Skip to main content
         </a>
