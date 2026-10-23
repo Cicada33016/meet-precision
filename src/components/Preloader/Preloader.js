@@ -1,6 +1,5 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { evaluateQualityTier } from '@/lib/networkDetection';
 import styles from './Preloader.module.css';
 
 export default function Preloader() {
@@ -56,37 +55,25 @@ export default function Preloader() {
       }, 150);
     };
 
-    // 3. Network Detection & Critical Startup Chunk Preload
-    async function initStartup() {
-      setProgress(35);
-      const evalResult = await evaluateQualityTier();
+    // 3. Preload critical process poster and initialize
+    const timer1 = setTimeout(() => {
+      if (!isCancelled) setProgress(55);
+    }, 60);
+
+    const img = new Image();
+    img.src = '/images/process-poster.jpg';
+    img.onload = img.onerror = () => {
       if (isCancelled) return;
-
-      const detectedTier = evalResult.tier || 'low';
-      if (typeof window !== 'undefined') {
-        window.__INITIAL_QUALITY_TIER = detectedTier;
-        window.__qualityDetectionResult = evalResult;
-      }
-      setProgress(70);
-
-      // Preload critical Chunk 00
-      const img = new Image();
-      img.decoding = 'async';
-      img.src = `/images/process/chunks-${detectedTier}/chunk_00.webp`;
-      img.onload = img.onerror = () => {
-        if (isCancelled) return;
-        setProgress(95);
-        handleComplete();
-      };
-    }
-
-    initStartup();
+      setProgress(95);
+      setTimeout(handleComplete, 80);
+    };
 
     // Strict failsafe ensuring loader never blocks user interaction
-    const failsafe = setTimeout(handleComplete, 1200);
+    const failsafe = setTimeout(handleComplete, 600);
 
     return () => {
       isCancelled = true;
+      clearTimeout(timer1);
       clearTimeout(failsafe);
     };
   }, []);
