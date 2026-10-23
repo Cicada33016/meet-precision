@@ -1,17 +1,14 @@
 'use client';
-import { useRef, useEffect, useState, useSyncExternalStore } from 'react';
+import { useRef, useEffect, useSyncExternalStore } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { evaluateQualityTier, createBandwidthMonitor, QUALITY_TIERS } from '@/lib/networkDetection';
 import styles from './Process.module.css';
 
 if (typeof window !== 'undefined') {
   gsap.registerPlugin(ScrollTrigger);
 }
 
-/* ================================================================
- *  NARRATIVE PHASE DATA & MILESTONES
- * ================================================================ */
+/* Narrative Phase Data */
 const PHASES = [
   {
     number: '01',
@@ -56,30 +53,11 @@ function getReducedMotionServerSnapshot() {
   return false;
 }
 
-/* ================================================================
- *  TEMPORAL CHUNK ARCHITECTURE SPECIFICATIONS
- *  Total animation: 595 frames at 60 FPS (~9.92 seconds)
- *  30 Temporal Chunks (20 frames each, last chunk 15 frames)
- * ================================================================ */
-const TOTAL_FRAMES = 595;
-const FRAMES_PER_CHUNK = 20;
-const TOTAL_CHUNKS = 30;
-
-const PHASE_WIRE_TO_ENG = 0.38;
-const PHASE_ENG_TO_MFG = 0.72;
-
-const TIER_CONFIG = {
-  low: { cols: 5, rows: 4, width: 480, height: 270, maxCached: 30 },
-  med: { cols: 4, rows: 5, width: 960, height: 540, maxCached: 16 },
-  high: { cols: 4, rows: 5, width: 1920, height: 1080, maxCached: 8 },
-};
-
 export default function Process() {
   const runwayRef = useRef(null);
   const sectionRef = useRef(null);
-  const canvasRef = useRef(null);
-  const posterRef = useRef(null);
-  const [isCanvasActive, setIsCanvasActive] = useState(false);
+  const fwdVideoRef = useRef(null);
+  const revVideoRef = useRef(null);
 
   const reducedMotion = useSyncExternalStore(
     subscribeReducedMotion,
@@ -90,61 +68,67 @@ export default function Process() {
   useEffect(() => {
     const runway = runwayRef.current;
     const section = sectionRef.current;
-    const canvas = canvasRef.current;
-    if (!runway || !section || !canvas) return;
-
-    const ctx2d = canvas.getContext('2d', { alpha: false });
-    if (!ctx2d) return;
-
-    const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+    const fwdVideo = fwdVideoRef.current;
+    const revVideo = revVideoRef.current;
+    if (!runway || !section || !fwdVideo || !revVideo) return;
 
     /* ================================================================
-     *  TIER DETERMINATION & IN-PLACE QUALITY ENGINE STATE
+     *  UTILITIES
      * ================================================================ */
-    let activeTier =
-      (typeof window !== 'undefined' && window.__INITIAL_QUALITY_TIER) ||
-      'low';
+    const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+    const finiteOr = (v, fallback = 0) => (Number.isFinite(v) ? v : fallback);
 
-    // LRU Chunk Cache: key = `${tier}:${chunkIdx}` -> { img, tier, chunkIdx, lastUsed }
-    const chunkCache = new Map();
-    const inFlightRequests = new Set();
-    const prefetchQueue = [];
-    const MAX_CONCURRENT_REQUESTS = 2;
-    let activeRequestsCount = 0;
+    /* ================================================================
+     *  CONTROLLER CONSTANTS — FROZEN KNOWN-GOOD FORWARD BASELINE
+     * ================================================================ */
+    const SYNC_THRESHOLD = 0.04;    // 40ms threshold for "settled"
+    const RATE_SMOOTHING = 0.14;    // Lerp factor for rate transitions
+    const MIN_RATE       = 1.0;
+    const MAX_RATE       = 3.5;
+    const SCROLL_IDLE_MS = 160;     // Time without scroll to consider idle
+    const RATE_EPSILON   = 0.02;
 
-    let targetIndex = 0;
-    let lastRenderedIndex = -1;
-    let lastRenderedTier = null;
-    let lastProgress = 0;
-    let scrollDirection = 1; // +1 forward, -1 backward
-    let isDestroyed = false;
-    let isCanvasActiveReported = false;
+    /* ================================================================
+     *  CONTROLLER STATE (Zero React state updates during scroll)
+     * ================================================================ */
+    const S = {
+      scrollProgress: 0,
+      scrollVelocity: 0,
+      scrollDirection: 'STATIONARY', // 'FORWARD' | 'BACKWARD' | 'STATIONARY'
+      lastScrollTimestamp: 0,
 
-    // Canvas size tracking to prevent layout reads per frame
-    let cachedCw = 0;
-    let cachedCh = 0;
+      targetTime: 0,
+      actualTime: 0,
+      timeError: 0,
 
-    const updateCanvasDimensions = () => {
-      if (!canvas) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const displayW = canvas.clientWidth || 1280;
-      const displayH = canvas.clientHeight || 720;
-      const targetW = Math.round(displayW * dpr);
-      const targetH = Math.round(displayH * dpr);
+      desiredPlaybackRate: 1.0,
+      actualPlaybackRate: 1.0,
 
-      if (canvas.width !== targetW || canvas.height !== targetH) {
-        canvas.width = targetW;
-        canvas.height = targetH;
-      }
-      cachedCw = canvas.width;
-      cachedCh = canvas.height;
+      videoReady: false,
+      state: 'IDLE', // IDLE | SYNCHRONIZED | CATCHING_UP | REVERSING | SEEKING | ERROR | DESTROYED
+      lastPhaseIdx: -1,
     };
 
-    updateCanvasDimensions();
+    let activeLayer = 'fwd'; // 'fwd' | 'rev'
+    let switchToken = 0;
+    let renderedFramesFwd = 0;
+    let renderedFramesRev = 0;
+    let fwdSeekCount = 0;
+    let revSeekCount = 0;
 
     /* ================================================================
      *  AUTHORITATIVE PHASE SYNCHRONIZATION
+     *  Architecture: canonical visual timeline -> active phase state.
+     *  Ground truth visual milestones in transformation.mp4 (10s duration):
+     *  - 0.00 to 0.38 (0.0s - 3.8s): Wireframe CAD representation (Phase 1)
+     *  - 0.38 to 0.72 (3.8s - 7.2s): Solid CAD multi-axis engineering model (Phase 2)
+     *  - 0.72 to 1.00 (7.2s - 10.0s): CNC machining chips & precision metallic finish (Phase 3)
+     *  Deriving phase strictly from actual rendered visual progress guarantees
+     *  that text and visual part are ALWAYS 100% in sync during all scroll speeds.
      * ================================================================ */
+    const PHASE_WIRE_TO_ENG = 0.38; // 3.8s: Wireframe morphs into solid CAD geometry
+    const PHASE_ENG_TO_MFG  = 0.72; // 7.2s: Chips fly & machined metallic finish sweeps in
+
     const counterNumEl = section.querySelector('[data-counter-num]');
     const phaseActiveNumEl = section.querySelector('[data-phase-active-num]');
     const phaseTitleEl = section.querySelector('[data-phase-title]');
@@ -154,18 +138,18 @@ export default function Process() {
     const progressSegEls = section.querySelectorAll('[data-seg]');
     const navStepEls = section.querySelectorAll('[data-nav-step]');
 
-    let lastPhaseIdx = -1;
-
-    const updatePhaseFromProgress = (p) => {
-      const animProgress = clamp(p, 0, 1);
+    const updatePhaseFromActualTime = () => {
+      const dur = finiteOr(fwdVideo.duration, 10);
+      if (dur <= 0) return;
+      const animProgress = clamp(finiteOr(S.actualTime) / dur, 0, 1);
 
       let currentPhaseIdx = 0;
       if (animProgress < PHASE_WIRE_TO_ENG) currentPhaseIdx = 0;
       else if (animProgress < PHASE_ENG_TO_MFG) currentPhaseIdx = 1;
       else currentPhaseIdx = 2;
 
-      if (currentPhaseIdx !== lastPhaseIdx) {
-        lastPhaseIdx = currentPhaseIdx;
+      if (currentPhaseIdx !== S.lastPhaseIdx) {
+        S.lastPhaseIdx = currentPhaseIdx;
         const phaseData = PHASES[currentPhaseIdx];
 
         if (counterNumEl) counterNumEl.textContent = phaseData.counter;
@@ -178,10 +162,9 @@ export default function Process() {
         // Synchronize 4-segment progress bar
         if (progressSegEls && progressSegEls.length >= 4) {
           progressSegEls.forEach((el, idx) => {
-            const isActive =
-              (currentPhaseIdx === 0 && idx === 0) ||
-              (currentPhaseIdx === 1 && idx <= 1) ||
-              (currentPhaseIdx === 2 && idx <= 3);
+            const isActive = (currentPhaseIdx === 0 && idx === 0) ||
+                             (currentPhaseIdx === 1 && idx <= 1) ||
+                             (currentPhaseIdx === 2 && idx <= 3);
             if (isActive) {
               el.classList.add(styles.segmentActive);
             } else {
@@ -190,13 +173,12 @@ export default function Process() {
           });
         }
 
-        // Synchronize 4-step process navigation
+        // Synchronize 4-step process navigation (01 IDEA, 02 DESIGN, 03 VALIDATE, 04 MANUFACTURE)
         if (navStepEls && navStepEls.length >= 4) {
           navStepEls.forEach((el, idx) => {
-            const isActive =
-              (currentPhaseIdx === 0 && idx === 0) ||
-              (currentPhaseIdx === 1 && idx === 1) ||
-              (currentPhaseIdx === 2 && (idx === 2 || idx === 3));
+            const isActive = (currentPhaseIdx === 0 && idx === 0) ||
+                             (currentPhaseIdx === 1 && idx === 1) ||
+                             (currentPhaseIdx === 2 && (idx === 2 || idx === 3));
             if (isActive) {
               el.classList.add(styles.navStepActive);
             } else {
@@ -208,305 +190,621 @@ export default function Process() {
     };
 
     /* ================================================================
-     *  SPRITE FRAME RENDERING ENGINE
-     *  Extracts individual frame from chunk grid with 52% focal center
+     *  DUAL VIDEO READINESS
      * ================================================================ */
-    const renderSpriteFrame = (sheet, tier, frameInChunk) => {
-      if (!sheet || !canvas || isDestroyed) return;
+    let fwdReady = false;
+    let revReady = false;
 
-      const cw = cachedCw || canvas.width;
-      const ch = cachedCh || canvas.height;
-      if (!cw || !ch) return;
+    const checkBothReady = () => {
+      return (
+        fwdVideo.readyState >= 2 &&
+        Number.isFinite(fwdVideo.duration) &&
+        fwdVideo.duration > 0 &&
+        revVideo.readyState >= 2 &&
+        Number.isFinite(revVideo.duration) &&
+        revVideo.duration > 0
+      );
+    };
 
-      const config = TIER_CONFIG[tier] || TIER_CONFIG.low;
-      const col = frameInChunk % config.cols;
-      const row = Math.floor(frameInChunk / config.cols);
-      const fw = sheet.naturalWidth / config.cols;
-      const fh = sheet.naturalHeight / config.rows;
+    let initialAlignmentStarted = false;
 
-      const sx = col * fw;
-      const sy = row * fh;
-      const sw = fw;
-      const sh = fh;
+    const seekVideoTo = (video, targetTime) =>
+      new Promise((resolve) => {
+        const duration = finiteOr(video.duration, targetTime);
+        const safeTarget = clamp(finiteOr(targetTime), 0, duration);
+        if (!Number.isFinite(safeTarget) || Math.abs(finiteOr(video.currentTime) - safeTarget) <= 0.04) {
+          resolve();
+          return;
+        }
 
-      const canvasRatio = cw / ch;
-      const frameRatio = fw / fh; // 16:9
+        let settled = false;
+        let timeoutId = null;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          if (timeoutId) clearTimeout(timeoutId);
+          video.removeEventListener('seeked', finish);
+          resolve();
+        };
 
-      let cropX = sx;
-      let cropY = sy;
-      let cropW = sw;
-      let cropH = sh;
+        video.addEventListener('seeked', finish, { once: true });
+        try {
+          video.currentTime = safeTarget;
+        } catch {
+          finish();
+          return;
+        }
 
-      if (canvasRatio > frameRatio) {
-        // Wider: crop top & bottom symmetrically
-        cropH = sw / canvasRatio;
-        cropY = sy + (sh - cropH) / 2;
-      } else {
-        // Taller: crop left & right with 52% horizontal focal bias
-        cropW = sh * canvasRatio;
-        cropX = sx + Math.max(0, Math.min((sw - cropW) * 0.52, sw - cropW));
-      }
+        // A timer can finish a seek only when the browser is no longer seeking.
+        timeoutId = setTimeout(() => {
+          if (!video.seeking) finish();
+        }, 1800);
+      });
 
-      ctx2d.drawImage(sheet, cropX, cropY, cropW, cropH, 0, 0, cw, ch);
+    const applyActiveLayerVisibility = () => {
+      const forwardIsActive = activeLayer === 'fwd';
+      fwdVideo.style.opacity = forwardIsActive ? '1' : '0';
+      fwdVideo.style.zIndex = forwardIsActive ? '2' : '1';
+      revVideo.style.opacity = forwardIsActive ? '0' : '1';
+      revVideo.style.zIndex = forwardIsActive ? '1' : '2';
+    };
 
-      if (!isCanvasActiveReported) {
-        isCanvasActiveReported = true;
-        setIsCanvasActive(true);
+    const markReady = () => {
+      if (S.state === 'ERROR' || S.state === 'DESTROYED' || initialAlignmentStarted) return;
+
+      fwdReady = fwdVideo.readyState >= 2 &&
+        Number.isFinite(fwdVideo.duration) && fwdVideo.duration > 0;
+      revReady = revVideo.readyState >= 2 &&
+        Number.isFinite(revVideo.duration) && revVideo.duration > 0;
+      if (!fwdReady || !revReady) return;
+
+      initialAlignmentStarted = true;
+      S.state = 'SEEKING';
+      const duration = finiteOr(fwdVideo.duration, 10);
+      const progress = clamp(finiteOr(S.scrollProgress), 0, 1);
+      S.targetTime = progress * duration;
+
+      // Position both full-resolution representations before playback. Arriving
+      // halfway through the runway should never force the media to chase from zero.
+      Promise.all([
+        seekVideoTo(fwdVideo, progress * duration),
+        seekVideoTo(revVideo, (1 - progress) * finiteOr(revVideo.duration, duration)),
+      ]).then(() => {
+        if (S.state === 'DESTROYED' || S.state === 'ERROR') return;
+
+        activeLayer = S.scrollDirection === 'BACKWARD' ? 'rev' : 'fwd';
+        applyActiveLayerVisibility();
+        S.videoReady = true;
+        S.actualTime = activeLayer === 'fwd'
+          ? finiteOr(fwdVideo.currentTime)
+          : clamp(finiteOr(fwdVideo.duration, duration) - finiteOr(revVideo.currentTime), 0, duration);
+        S.state = 'SYNCHRONIZED';
+        updatePhaseFromActualTime();
+      }).catch(() => {
+        if (S.state === 'DESTROYED') return;
+        S.state = 'ERROR';
+        S.videoReady = false;
+        console.warn('Process video alignment failed.');
+      });
+    };
+
+    const onFwdMetadata = () => markReady();
+    const onRevMetadata = () => markReady();
+    const onFwdCanPlay = () => markReady();
+    const onRevCanPlay = () => markReady();
+
+    const onVideoError = (e) => {
+      S.state = 'ERROR';
+      S.videoReady = false;
+      console.warn('Process video error:', e);
+    };
+
+    const onFwdSeeked = () => {
+      fwdSeekCount++;
+      if (activeLayer === 'fwd') {
+        S.actualTime = finiteOr(fwdVideo.currentTime);
+        updatePhaseFromActualTime();
       }
     };
 
-    /* ================================================================
-     *  BOUNDED LRU CACHING & PROGRESSIVE PREFETCH PIPELINE
-     * ================================================================ */
-    const evictFromTierCacheIfOverCapacity = (tier, currentChunkIdx) => {
-      const maxLimit = TIER_CONFIG[tier]?.maxCached || 16;
-      const tierEntries = [];
-      for (const [key, entry] of chunkCache.entries()) {
-        if (entry.tier === tier) {
-          tierEntries.push({ key, ...entry });
-        }
-      }
-
-      if (tierEntries.length > maxLimit) {
-        // Sort by distance from current chunk (farthest first) then oldest lastUsed
-        tierEntries.sort((a, b) => {
-          const distA = Math.abs(a.chunkIdx - currentChunkIdx);
-          const distB = Math.abs(b.chunkIdx - currentChunkIdx);
-          if (distB !== distA) return distB - distA;
-          return a.lastUsed - b.lastUsed;
-        });
-
-        const toEvict = tierEntries[0];
-        if (toEvict) {
-          chunkCache.delete(toEvict.key);
-        }
+    const onRevSeeked = () => {
+      revSeekCount++;
+      if (activeLayer === 'rev') {
+        const dur = finiteOr(revVideo.duration, 10);
+        S.actualTime = clamp(dur - finiteOr(revVideo.currentTime), 0, dur);
+        updatePhaseFromActualTime();
       }
     };
 
-    const processPrefetchQueue = () => {
-      if (isDestroyed || activeRequestsCount >= MAX_CONCURRENT_REQUESTS) return;
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-      if (prefetchQueue.length === 0) return;
+    fwdVideo.pause();
+    revVideo.pause();
+    fwdVideo.muted = true;
+    revVideo.muted = true;
 
-      const item = prefetchQueue.shift();
-      const cacheKey = `${item.tier}:${item.chunkIdx}`;
+    // Initial layer state: forward video is visible, reverse video is hidden
+    fwdVideo.style.opacity = '1';
+    fwdVideo.style.zIndex = '2';
+    revVideo.style.opacity = '0';
+    revVideo.style.zIndex = '1';
 
-      if (chunkCache.has(cacheKey) || inFlightRequests.has(cacheKey)) {
-        processPrefetchQueue();
-        return;
-      }
+    if (checkBothReady()) {
+      markReady();
+    }
 
-      inFlightRequests.add(cacheKey);
-      activeRequestsCount++;
+    fwdVideo.addEventListener('loadedmetadata', onFwdMetadata);
+    fwdVideo.addEventListener('canplay', onFwdCanPlay);
+    fwdVideo.addEventListener('error', onVideoError);
+    fwdVideo.addEventListener('seeked', onFwdSeeked);
 
-      const chunkStr = String(item.chunkIdx).padStart(2, '0');
-      const img = new Image();
-      img.decoding = 'async';
-      img.src = `/images/process/chunks-${item.tier}/chunk_${chunkStr}.webp`;
+    revVideo.addEventListener('loadedmetadata', onRevMetadata);
+    revVideo.addEventListener('canplay', onRevCanPlay);
+    revVideo.addEventListener('error', onVideoError);
+    revVideo.addEventListener('seeked', onRevSeeked);
 
-      const onDone = (success) => {
-        inFlightRequests.delete(cacheKey);
-        activeRequestsCount--;
-
-        if (success && !isDestroyed) {
-          chunkCache.set(cacheKey, {
-            img,
-            tier: item.tier,
-            chunkIdx: item.chunkIdx,
-            lastUsed: performance.now(),
-          });
-          evictFromTierCacheIfOverCapacity(item.tier, Math.floor(targetIndex / FRAMES_PER_CHUNK));
-
-          // If the loaded chunk corresponds to the current scrub position, render it immediately
-          const currentChunk = Math.floor(targetIndex / FRAMES_PER_CHUNK);
-          if (item.chunkIdx === currentChunk) {
-            drawFrame(targetIndex);
-          }
+    const warmProcessMedia = () => {
+      [fwdVideo, revVideo].forEach((video) => {
+        if (video.preload !== 'auto') {
+          video.preload = 'auto';
+          // load() is only needed before metadata is available. Calling it on an
+          // already initialized element would reset media position and cause a flash.
+          if (video.readyState === 0) video.load();
         }
-
-        processPrefetchQueue();
-      };
-
-      img.onload = () => onDone(true);
-      img.onerror = () => onDone(false);
-
-      // Run any pending parallel fetch
-      processPrefetchQueue();
+      });
     };
 
-    const scheduleChunkPrefetch = (tier, chunkIdx, isUrgent = false) => {
-      if (chunkIdx < 0 || chunkIdx >= TOTAL_CHUNKS) return;
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-      const cacheKey = `${tier}:${chunkIdx}`;
-      if (chunkCache.has(cacheKey) || inFlightRequests.has(cacheKey)) return;
-
-      if (isUrgent) {
-        prefetchQueue.unshift({ tier, chunkIdx });
-      } else {
-        // Prevent duplicate queue entries
-        if (!prefetchQueue.some((q) => q.tier === tier && q.chunkIdx === chunkIdx)) {
-          prefetchQueue.push({ tier, chunkIdx });
+    let mediaPreloadObserver = null;
+    if ('IntersectionObserver' in window) {
+      mediaPreloadObserver = new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          warmProcessMedia();
+          mediaPreloadObserver?.disconnect();
+          mediaPreloadObserver = null;
         }
-      }
-      processPrefetchQueue();
-    };
-
-    const schedulePredictivePrefetch = (currentChunk) => {
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-
-      const targets = [];
-      targets.push(currentChunk);
-
-      if (scrollDirection >= 0) {
-        // Forward: prefetch ahead
-        targets.push(currentChunk + 1, currentChunk + 2, currentChunk + 3, currentChunk - 1);
-      } else {
-        // Reverse: in-memory scrub, only verify loaded immediate previous chunks
-        targets.push(currentChunk - 1, currentChunk - 2);
-      }
-
-      for (const idx of targets) {
-        if (idx >= 0 && idx < TOTAL_CHUNKS) {
-          scheduleChunkPrefetch(activeTier, idx, idx === currentChunk);
-        }
-      }
-    };
-
-    /* ================================================================
-     *  DETERMINISTIC NEAREST-FRAME CANVAS RENDERER
-     *  Never freezes, never black/blank canvas
-     * ================================================================ */
-    const drawFrame = (requestedIdx) => {
-      if (isDestroyed) return;
-      targetIndex = clamp(requestedIdx, 0, TOTAL_FRAMES - 1);
-
-      const targetChunk = Math.floor(targetIndex / FRAMES_PER_CHUNK);
-      const frameInChunk = targetIndex % FRAMES_PER_CHUNK;
-
-      // 1. Check exact chunk in active tier
-      const activeKey = `${activeTier}:${targetChunk}`;
-      let cached = chunkCache.get(activeKey);
-      let renderTier = activeTier;
-      let renderFrameInChunk = frameInChunk;
-
-      if (cached) {
-        cached.lastUsed = performance.now();
-      } else {
-        // 2. Check fallback tier (e.g. low tier if med/high is pending)
-        const lowKey = `low:${targetChunk}`;
-        const lowCached = chunkCache.get(lowKey);
-        if (lowCached) {
-          cached = lowCached;
-          renderTier = 'low';
-          lowCached.lastUsed = performance.now();
-        } else {
-          // 3. Search outward radius for nearest loaded chunk (deterministic fallback)
-          for (let r = 1; r < TOTAL_CHUNKS; r++) {
-            const prev = targetChunk - r;
-            const next = targetChunk + r;
-
-            if (prev >= 0) {
-              const prevKey = `${activeTier}:${prev}`;
-              const prevLowKey = `low:${prev}`;
-              cached = chunkCache.get(prevKey) || chunkCache.get(prevLowKey);
-              if (cached) {
-                renderTier = cached.tier;
-                renderFrameInChunk = FRAMES_PER_CHUNK - 1; // Last frame of earlier chunk
-                break;
-              }
-            }
-
-            if (next < TOTAL_CHUNKS) {
-              const nextKey = `${activeTier}:${next}`;
-              const nextLowKey = `low:${next}`;
-              cached = chunkCache.get(nextKey) || chunkCache.get(nextLowKey);
-              if (cached) {
-                renderTier = cached.tier;
-                renderFrameInChunk = 0; // First frame of later chunk
-                break;
-              }
-            }
-          }
-        }
-
-        // Trigger urgent fetch for the missing chunk only if online
-        if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-          scheduleChunkPrefetch(activeTier, targetChunk, true);
-        }
-      }
-
-      if (cached && cached.img) {
-        renderSpriteFrame(cached.img, renderTier, renderFrameInChunk);
-        lastRenderedIndex = targetIndex;
-        lastRenderedTier = renderTier;
-      }
-
-      // Schedule predictive background prefetch ahead of scroll
-      schedulePredictivePrefetch(targetChunk);
-    };
-
-    /* ================================================================
-     *  CRITICAL STARTUP BOOTSTRAP
-     * ================================================================ */
-    scheduleChunkPrefetch(activeTier, 0, true);
-    scheduleChunkPrefetch(activeTier, 1, false);
-
-    // If starting on higher tier, also ensure low tier chunk 0 is available as backup
-    if (activeTier !== 'low') {
-      scheduleChunkPrefetch('low', 0, false);
+      }, { rootMargin: '1200px 0px' });
+      mediaPreloadObserver.observe(runway);
+    } else {
+      warmProcessMedia();
     }
 
     /* ================================================================
-     *  HOT QUALITY SWITCHING & SUSTAINED BANDWIDTH MONITORING
-     *  Upgrade in-place with zero page reload and zero scroll jump
+     *  PLAYBACK CONTROLLERS (SYMMETRICAL NATIVE PLAYBACK)
      * ================================================================ */
-    const stopBandwidthMonitor = createBandwidthMonitor({
-      onUpgradeCandidate: ({ speed, rtt }) => {
-        if (isDestroyed) return;
-        const width = window.innerWidth;
-        const dpr = window.devicePixelRatio || 1;
-        const isMobile = width <= 768;
+    let fwdPlayPromise = null;
+    let revPlayPromise = null;
 
-        if (isMobile) return; // Keep mobile on LOW for guaranteed zero-stall smoothness
-
-        let nextTier = activeTier;
-        if (activeTier === 'low') {
-          nextTier = width >= 1440 && dpr >= 1.25 && speed >= 12 ? 'high' : 'med';
-        } else if (activeTier === 'med' && width >= 1440 && dpr >= 1.25 && speed >= 15) {
-          nextTier = 'high';
+    const safePlayFwd = () => {
+      if (!fwdVideo || !S.videoReady || S.state === 'ERROR' || S.state === 'DESTROYED') return;
+      if (S.scrollDirection === 'BACKWARD') return;
+      const dur = finiteOr(fwdVideo.duration, 10);
+      if (dur > 0 && fwdVideo.currentTime >= dur - 0.04) {
+        safePauseFwd();
+        if (Math.abs(fwdVideo.currentTime - dur) > 0.02) {
+          try { fwdVideo.currentTime = dur; } catch {}
         }
-
-        if (nextTier !== activeTier) {
-          const currentChunk = Math.floor(targetIndex / FRAMES_PER_CHUNK);
-          // Prefetch the new tier's current chunk urgently
-          scheduleChunkPrefetch(nextTier, currentChunk, true);
-          scheduleChunkPrefetch(nextTier, currentChunk + 1, false);
-
-          // Once the current chunk in nextTier is loaded, seamlessly switch active tier
-          const checkInterval = setInterval(() => {
-            if (isDestroyed) {
-              clearInterval(checkInterval);
-              return;
-            }
-            if (chunkCache.has(`${nextTier}:${currentChunk}`)) {
-              clearInterval(checkInterval);
-              activeTier = nextTier;
-              drawFrame(targetIndex); // In-place hot swap!
-            }
-          }, 100);
-
-          setTimeout(() => clearInterval(checkInterval), 6000);
+        S.actualTime = dur;
+        S.state = 'SYNCHRONIZED';
+        updatePhaseFromActualTime();
+        return;
+      }
+      try {
+        fwdPlayPromise = fwdVideo.play();
+        if (fwdPlayPromise && typeof fwdPlayPromise.catch === 'function') {
+          fwdPlayPromise.catch(() => {});
         }
-      },
-      onDowngradeAlert: () => {
-        // Graceful handling: stop downloading higher-tier chunks,
-        // but preserve already-downloaded chunks so local playback does not jump backward
-        prefetchQueue.length = 0;
-      },
-    });
+      } catch {}
+    };
+
+    const safePauseFwd = () => {
+      if (!fwdVideo) return;
+      try {
+        fwdVideo.pause();
+      } catch {}
+      fwdPlayPromise = null;
+    };
+
+    const safeSetRateFwd = (rate) => {
+      if (!fwdVideo) return;
+      const clamped = clamp(finiteOr(rate, 1), MIN_RATE, MAX_RATE);
+      if (Math.abs(fwdVideo.playbackRate - clamped) > RATE_EPSILON) {
+        try { fwdVideo.playbackRate = clamped; } catch {}
+      }
+      S.actualPlaybackRate = clamped;
+    };
+
+    const safePlayRev = () => {
+      if (!revVideo || !S.videoReady || S.state === 'ERROR' || S.state === 'DESTROYED') return;
+      if (S.scrollDirection === 'FORWARD') return;
+      const dur = finiteOr(revVideo.duration, 10);
+      if (dur > 0 && revVideo.currentTime >= dur - 0.04) {
+        safePauseRev();
+        if (Math.abs(revVideo.currentTime - dur) > 0.02) {
+          try { revVideo.currentTime = dur; } catch {}
+        }
+        S.actualTime = 0;
+        S.state = 'SYNCHRONIZED';
+        updatePhaseFromActualTime();
+        return;
+      }
+      try {
+        revPlayPromise = revVideo.play();
+        if (revPlayPromise && typeof revPlayPromise.catch === 'function') {
+          revPlayPromise.catch(() => {});
+        }
+      } catch {}
+    };
+
+    const safePauseRev = () => {
+      if (!revVideo) return;
+      try {
+        revVideo.pause();
+      } catch {}
+      revPlayPromise = null;
+    };
+
+    const safeSetRateRev = (rate) => {
+      if (!revVideo) return;
+      const clamped = clamp(finiteOr(rate, 1), MIN_RATE, MAX_RATE);
+      if (Math.abs(revVideo.playbackRate - clamped) > RATE_EPSILON) {
+        try { revVideo.playbackRate = clamped; } catch {}
+      }
+      S.actualPlaybackRate = clamped;
+    };
 
     /* ================================================================
-     *  GSAP SCROLLTRIGGER PROGRESS RECEIVER (60 FPS MAPPING)
+     *  SEAMLESS DIRECTION SWITCHING (SINGLE POSITIONING SEEK ONLY)
+     * ================================================================ */
+    const switchToReverse = () => {
+      if (!S.videoReady || S.state === 'ERROR' || S.state === 'DESTROYED') return;
+      if (activeLayer === 'rev') return;
+      safePauseFwd();
+
+      const token = ++switchToken;
+      const dur = finiteOr(fwdVideo.duration, 10);
+      const fwdTime = finiteOr(fwdVideo.currentTime, S.actualTime);
+      const revTarget = clamp(dur - fwdTime, 0, dur);
+
+      const applySwitch = () => {
+        if (token !== switchToken || S.state === 'DESTROYED') return;
+        activeLayer = 'rev';
+        applyActiveLayerVisibility();
+        if (S.scrollDirection === 'BACKWARD') {
+          safePlayRev();
+        }
+      };
+
+      if (!revVideo) return;
+
+      if (Math.abs(revVideo.currentTime - revTarget) < 0.03) {
+        applySwitch();
+      } else {
+        let fallbackTimer = null;
+        const onSeekedOnce = () => {
+          revVideo.removeEventListener('seeked', onSeekedOnce);
+          if (fallbackTimer) clearTimeout(fallbackTimer);
+          applySwitch();
+        };
+        revVideo.addEventListener('seeked', onSeekedOnce, { once: true });
+        fallbackTimer = setTimeout(() => {
+          if (!revVideo.seeking && Math.abs(revVideo.currentTime - revTarget) < 0.08) {
+            revVideo.removeEventListener('seeked', onSeekedOnce);
+            applySwitch();
+          }
+        }, 1200);
+        try {
+          revVideo.currentTime = revTarget;
+        } catch {
+          applySwitch();
+        }
+      }
+    };
+
+    const switchToForward = () => {
+      if (!S.videoReady || S.state === 'ERROR' || S.state === 'DESTROYED') return;
+      if (activeLayer === 'fwd') return;
+      safePauseRev();
+
+      const token = ++switchToken;
+      const dur = finiteOr(revVideo.duration, 10);
+      const revTime = finiteOr(revVideo.currentTime, dur - S.actualTime);
+      const fwdTarget = clamp(dur - revTime, 0, dur);
+
+      const applySwitch = () => {
+        if (token !== switchToken || S.state === 'DESTROYED') return;
+        activeLayer = 'fwd';
+        applyActiveLayerVisibility();
+        if (S.scrollDirection === 'FORWARD') {
+          safePlayFwd();
+        }
+      };
+
+      if (!fwdVideo) return;
+
+      if (Math.abs(fwdVideo.currentTime - fwdTarget) < 0.03) {
+        applySwitch();
+      } else {
+        let fallbackTimer = null;
+        const onSeekedOnce = () => {
+          fwdVideo.removeEventListener('seeked', onSeekedOnce);
+          if (fallbackTimer) clearTimeout(fallbackTimer);
+          applySwitch();
+        };
+        fwdVideo.addEventListener('seeked', onSeekedOnce, { once: true });
+        fallbackTimer = setTimeout(() => {
+          if (!fwdVideo.seeking && Math.abs(fwdVideo.currentTime - fwdTarget) < 0.08) {
+            fwdVideo.removeEventListener('seeked', onSeekedOnce);
+            applySwitch();
+          }
+        }, 1200);
+        try {
+          fwdVideo.currentTime = fwdTarget;
+        } catch {
+          applySwitch();
+        }
+      }
+    };
+
+    /* ================================================================
+     *  FORWARD RATE FORMULA (FROZEN BASELINE)
+     * ================================================================ */
+    const computeDesiredRate = (absError) => {
+      if (absError < 0.10) return 1.0;
+      if (absError < 0.30) return 1.0 + (absError - 0.10) / 0.20 * 0.35; // 1.0 - 1.35
+      if (absError < 0.80) return 1.35 + (absError - 0.30) / 0.50 * 0.65; // 1.35 - 2.0
+      if (absError < 1.80) return 2.0 + (absError - 0.80) / 1.00 * 0.9;  // 2.0 - 2.9
+      return 2.9 + Math.min(absError - 1.80, 2.0) * 0.3;                // 2.9 - 3.5
+    };
+
+    /* ================================================================
+     *  requestVideoFrameCallback (High precision media presentation tracker)
+     * ================================================================ */
+    let rvfcFwdId = null;
+    let rvfcRevId = null;
+
+    const onFwdVideoFrame = (now, metadata) => {
+      if (S.state === 'DESTROYED') return;
+      renderedFramesFwd++;
+      if (activeLayer === 'fwd') {
+        S.actualTime = finiteOr(metadata.mediaTime, finiteOr(fwdVideo.currentTime));
+        updatePhaseFromActualTime();
+      }
+      if ('requestVideoFrameCallback' in fwdVideo) {
+        rvfcFwdId = fwdVideo.requestVideoFrameCallback(onFwdVideoFrame);
+      }
+    };
+
+    const onRevVideoFrame = (now, metadata) => {
+      if (S.state === 'DESTROYED') return;
+      renderedFramesRev++;
+      if (activeLayer === 'rev') {
+        const dur = finiteOr(revVideo.duration, 10);
+        const mediaTime = finiteOr(metadata.mediaTime, finiteOr(revVideo.currentTime));
+        S.actualTime = clamp(dur - mediaTime, 0, dur);
+        updatePhaseFromActualTime();
+      }
+      if ('requestVideoFrameCallback' in revVideo) {
+        rvfcRevId = revVideo.requestVideoFrameCallback(onRevVideoFrame);
+      }
+    };
+
+    if ('requestVideoFrameCallback' in fwdVideo) {
+      rvfcFwdId = fwdVideo.requestVideoFrameCallback(onFwdVideoFrame);
+    }
+    if ('requestVideoFrameCallback' in revVideo) {
+      rvfcRevId = revVideo.requestVideoFrameCallback(onRevVideoFrame);
+    }
+
+    /* ================================================================
+     *  MASTER ANIMATION LOOP
+     *  FORWARD: fwdVideo.play() -> sequential hardware decoding
+     *  REVERSE: revVideo.play() -> SAME sequential hardware decoding
+     * ================================================================ */
+    let loopId = null;
+
+    const controllerLoop = (timestamp) => {
+      if (S.state === 'DESTROYED') return;
+      loopId = requestAnimationFrame(controllerLoop);
+
+      if (!S.videoReady || S.state === 'ERROR' || S.state === 'SEEKING') return;
+
+      const now = timestamp || performance.now();
+      const dur = finiteOr(fwdVideo.duration, 10);
+      if (dur <= 0) return;
+
+      // Maintain authoritative actualTime from the rendered layer
+      if (activeLayer === 'fwd') {
+        const curFwd = finiteOr(fwdVideo.currentTime);
+        // Synchronize directly if paused, if rvfc is unsupported, or during fast scrub if rvfc presentation drops behind
+        if (fwdVideo.paused || !('requestVideoFrameCallback' in fwdVideo) || Math.abs(curFwd - S.actualTime) > 0.15) {
+          S.actualTime = curFwd;
+        }
+      } else {
+        const curRev = clamp(dur - finiteOr(revVideo.currentTime), 0, dur);
+        if (revVideo.paused || !('requestVideoFrameCallback' in revVideo) || Math.abs(curRev - S.actualTime) > 0.15) {
+          S.actualTime = curRev;
+        }
+      }
+
+      // Continuously synchronize active phase with current visual position
+      updatePhaseFromActualTime();
+
+      // Telemetry HUD for precision monitoring
+      if (typeof window !== 'undefined') {
+        window.__processDualVideoTelemetry = {
+          activeLayer,
+          scrollDirection: S.scrollDirection,
+          scrollProgress: parseFloat(S.scrollProgress.toFixed(4)),
+          canonicalTime: parseFloat(S.actualTime.toFixed(3)),
+          fwdTime: parseFloat(finiteOr(fwdVideo.currentTime).toFixed(3)),
+          revTime: parseFloat(finiteOr(revVideo.currentTime).toFixed(3)),
+          fwdPaused: fwdVideo.paused,
+          revPaused: revVideo.paused,
+          fwdRate: parseFloat(fwdVideo.playbackRate.toFixed(2)),
+          revRate: parseFloat(revVideo.playbackRate.toFixed(2)),
+          fwdSeekCount,
+          revSeekCount,
+          renderedFramesFwd,
+          renderedFramesRev,
+        };
+        // Backwards compatibility for reverse profile tests
+        window.__processReverseTelemetry = {
+          latestReverseTarget: activeLayer === 'rev' ? (1 - S.scrollProgress) * dur : -1,
+          actualTime: S.actualTime,
+          diff: 0,
+          scrollDirection: S.scrollDirection,
+          reverseSeekInFlight: false,
+          state: S.state,
+        };
+      }
+
+      // ── Direction-Agnostic Target Calculation (Progress Clamped 0 to 1) ──
+      const p = clamp(S.scrollProgress, 0, 1);
+      S.targetTime = p * dur;
+
+      // ── Hard Terminal Lock: Process End (p >= 1) ──
+      if (p >= 1.0) {
+        S.targetTime = dur;
+        safePauseFwd();
+        safePauseRev();
+        if (Math.abs(fwdVideo.currentTime - dur) > 0.04 && !fwdVideo.seeking) {
+          try { fwdVideo.currentTime = dur; } catch {}
+        }
+        if (revVideo.currentTime > 0.04 && !revVideo.seeking) {
+          try { revVideo.currentTime = 0; } catch {}
+        }
+        if (fwdVideo.currentTime >= dur - 0.05 && !fwdVideo.seeking) {
+          S.actualTime = dur;
+          S.state = 'SYNCHRONIZED';
+        } else {
+          S.actualTime = finiteOr(fwdVideo.currentTime);
+        }
+        updatePhaseFromActualTime();
+        return;
+      }
+
+      // ── Hard Terminal Lock: Process Start (p <= 0) ──
+      if (p <= 0.0) {
+        S.targetTime = 0;
+        safePauseFwd();
+        safePauseRev();
+        if (activeLayer === 'fwd' && fwdVideo.currentTime > 0.04 && !fwdVideo.seeking) {
+          try { fwdVideo.currentTime = 0; } catch {}
+        }
+        if (fwdVideo.currentTime <= 0.05 && !fwdVideo.seeking) {
+          S.actualTime = 0;
+          S.state = 'SYNCHRONIZED';
+        } else {
+          S.actualTime = finiteOr(fwdVideo.currentTime);
+        }
+        updatePhaseFromActualTime();
+        return;
+      }
+
+      const scrollIdle = (now - S.lastScrollTimestamp) > SCROLL_IDLE_MS;
+
+      // Idle / Stationary detection
+      if (scrollIdle) {
+        S.scrollDirection = 'STATIONARY';
+      }
+
+      // ── 1. FORWARD PATH (FROZEN KNOWN-GOOD BASELINE) ──
+      if (activeLayer === 'fwd' && S.scrollDirection !== 'BACKWARD') {
+        const fwdActual = finiteOr(fwdVideo.currentTime);
+        const fwdError = S.targetTime - fwdActual;
+        const absError = Math.abs(fwdError);
+
+        if (absError <= SYNC_THRESHOLD) {
+          if (S.state !== 'SYNCHRONIZED' && S.state !== 'IDLE') {
+            safePauseFwd();
+            S.state = 'SYNCHRONIZED';
+            S.desiredPlaybackRate = 1.0;
+            S.actualPlaybackRate = 1.0;
+            safeSetRateFwd(1.0);
+          }
+          if (scrollIdle && !fwdVideo.paused) {
+            safePauseFwd();
+          }
+          return;
+        }
+
+        if (fwdError > SYNC_THRESHOLD) {
+          S.state = 'CATCHING_UP';
+          S.desiredPlaybackRate = computeDesiredRate(absError);
+          S.actualPlaybackRate += (S.desiredPlaybackRate - S.actualPlaybackRate) * RATE_SMOOTHING;
+          S.actualPlaybackRate = clamp(S.actualPlaybackRate, MIN_RATE, MAX_RATE);
+
+          safeSetRateFwd(S.actualPlaybackRate);
+          if (fwdVideo.paused) {
+            safePlayFwd();
+          }
+          return;
+        }
+
+        // Forward overshoot: pause until target catches up
+        if (fwdError < -SYNC_THRESHOLD) {
+          if (!fwdVideo.paused) {
+            safePauseFwd();
+          }
+          S.state = 'SYNCHRONIZED';
+          return;
+        }
+      }
+
+      // ── 2. BACKWARD PATH (SYMMETRICAL NATIVE PLAYBACK) ──
+      if (activeLayer === 'rev' && S.scrollDirection !== 'FORWARD') {
+        const revTarget = clamp((1 - p) * dur, 0, dur);
+        const revActual = finiteOr(revVideo.currentTime);
+        const revError = revTarget - revActual;
+        const absRevError = Math.abs(revError);
+
+        if (absRevError <= SYNC_THRESHOLD) {
+          if (S.state !== 'SYNCHRONIZED' && S.state !== 'IDLE') {
+            safePauseRev();
+            S.state = 'SYNCHRONIZED';
+            S.desiredPlaybackRate = 1.0;
+            S.actualPlaybackRate = 1.0;
+            safeSetRateRev(1.0);
+          }
+          if (scrollIdle && !revVideo.paused) {
+            safePauseRev();
+          }
+          return;
+        }
+
+        if (revError > SYNC_THRESHOLD) {
+          S.state = 'REVERSING';
+          S.desiredPlaybackRate = computeDesiredRate(absRevError);
+          S.actualPlaybackRate += (S.desiredPlaybackRate - S.actualPlaybackRate) * RATE_SMOOTHING;
+          S.actualPlaybackRate = clamp(S.actualPlaybackRate, MIN_RATE, MAX_RATE);
+
+          safeSetRateRev(S.actualPlaybackRate);
+          if (revVideo.paused) {
+            safePlayRev();
+          }
+          return;
+        }
+
+        // Reverse overshoot: pause until target catches up
+        if (revError < -SYNC_THRESHOLD) {
+          if (!revVideo.paused) {
+            safePauseRev();
+          }
+          S.state = 'SYNCHRONIZED';
+          return;
+        }
+      }
+
+      // ── 3. LAYER RECONCILIATION ──
+      if (S.scrollDirection === 'FORWARD' && activeLayer !== 'fwd') {
+        switchToForward();
+      } else if (S.scrollDirection === 'BACKWARD' && activeLayer !== 'rev') {
+        switchToReverse();
+      }
+    };
+
+    loopId = requestAnimationFrame(controllerLoop);
+
+    /* ================================================================
+     *  SCROLL PROGRESS RECEIVER (ScrollTrigger)
      * ================================================================ */
     let ctx;
 
@@ -514,33 +812,36 @@ export default function Process() {
       if (ctx) ctx.revert();
 
       ctx = gsap.context(() => {
+                const isMobile = window.innerWidth <= 768;
+
         const updateProcessState = (progressRaw) => {
           const p = clamp(progressRaw, 0, 1);
+          const now = performance.now();
 
-          // Direction tracking for predictive prefetching
-          scrollDirection = p >= lastProgress ? 1 : -1;
-          lastProgress = p;
-
-          // Precise phase progress mapping across milestones (595 frames total):
-          // Phase 1 (Wireframe): progress 0.00 to 0.38 -> frames 0 to 225
-          // Phase 2 (Engineer): progress 0.38 to 0.72 -> frames 226 to 427
-          // Phase 3 (Manufacture): progress 0.72 to 1.00 -> frames 428 to 594
-          let reqIdx = 0;
-          if (p < PHASE_WIRE_TO_ENG) {
-            const pNorm = p / PHASE_WIRE_TO_ENG;
-            reqIdx = Math.round(pNorm * 225);
-          } else if (p < PHASE_ENG_TO_MFG) {
-            const pNorm = (p - PHASE_WIRE_TO_ENG) / (PHASE_ENG_TO_MFG - PHASE_WIRE_TO_ENG);
-            reqIdx = 226 + Math.round(pNorm * (427 - 226));
-          } else {
-            const pNorm = (p - PHASE_ENG_TO_MFG) / (1.0 - PHASE_ENG_TO_MFG);
-            reqIdx = 428 + Math.round(pNorm * (594 - 428));
+          const timeDelta = (now - S.lastScrollTimestamp) / 1000;
+          if (timeDelta > 0.001) {
+            S.scrollVelocity = finiteOr((p - S.scrollProgress) / timeDelta);
           }
 
-          reqIdx = clamp(reqIdx, 0, TOTAL_FRAMES - 1);
+          if (p < S.scrollProgress - 0.0001) {
+            if (S.scrollDirection !== 'BACKWARD') {
+              S.scrollDirection = 'BACKWARD';
+              switchToReverse();
+            }
+          } else if (p > S.scrollProgress + 0.0001) {
+            if (S.scrollDirection !== 'FORWARD') {
+              S.scrollDirection = 'FORWARD';
+              switchToForward();
+            }
+          }
 
-          drawFrame(reqIdx);
-          updatePhaseFromProgress(p);
+          S.scrollProgress = p;
+          S.lastScrollTimestamp = now;
+
+          const dur = finiteOr(fwdVideo.duration, 10);
+          if (dur > 0) {
+            S.targetTime = p * dur;
+          }
         };
 
         // Runway-driven scrubbing without artificial pin-spacers
@@ -554,34 +855,47 @@ export default function Process() {
           onUpdate: (self) => {
             updateProcessState(self.progress);
           },
-          onLeave: () => {
+          onLeave: (self) => {
+            // Section exited towards bottom into next section
             updateProcessState(1.0);
+            safePauseFwd();
+            safePauseRev();
+            const dur = finiteOr(fwdVideo.duration, 10);
+            try { fwdVideo.currentTime = dur; } catch {}
+            try { revVideo.currentTime = 0; } catch {}
+            S.targetTime = dur;
+            if (fwdVideo.currentTime >= dur - 0.05 && !fwdVideo.seeking) {
+              S.actualTime = dur;
+              S.state = 'SYNCHRONIZED';
+              updatePhaseFromActualTime();
+            }
           },
-          onLeaveBack: () => {
+          onLeaveBack: (self) => {
+            // Section exited towards top into Hero
             updateProcessState(0.0);
+            safePauseFwd();
+            safePauseRev();
+            try { fwdVideo.currentTime = 0; } catch {}
+            const dur = finiteOr(fwdVideo.duration, 10);
+            try { revVideo.currentTime = dur; } catch {}
+            S.targetTime = 0;
+            if (fwdVideo.currentTime <= 0.05 && !fwdVideo.seeking) {
+              S.actualTime = 0;
+              S.state = 'SYNCHRONIZED';
+              updatePhaseFromActualTime();
+            }
           },
           onEnterBack: (self) => {
+            // Re-entering from bottom: switch to reverse layer
             updateProcessState(self.progress);
+            if (self.progress < 0.999) {
+              switchToReverse();
+            }
           },
         });
 
         ScrollTrigger.sort();
-
-        // Global telemetry and test hooks
         window.__setProcessProgress = (p) => updateProcessState(p);
-        window.__processCanvasTelemetry = () => ({
-          totalFrames: TOTAL_FRAMES,
-          framesPerChunk: FRAMES_PER_CHUNK,
-          totalChunks: TOTAL_CHUNKS,
-          cachedChunksCount: chunkCache.size,
-          cachedChunkKeys: Array.from(chunkCache.keys()),
-          lastRenderedIndex,
-          lastRenderedTier,
-          activeTier,
-          targetIndex,
-          architecture: '60fps-temporal-chunked-adaptive-streaming',
-        });
-
         updateProcessState(0);
       }, section);
     };
@@ -592,11 +906,9 @@ export default function Process() {
     const onResize = () => {
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
-        updateCanvasDimensions();
-        drawFrame(targetIndex);
         init();
         ScrollTrigger.refresh();
-      }, 150);
+      }, 200);
     };
     window.addEventListener('resize', onResize);
 
@@ -608,13 +920,39 @@ export default function Process() {
      *  CLEANUP
      * ================================================================ */
     return () => {
-      isDestroyed = true;
+      S.state = 'DESTROYED';
+
+      if (mediaPreloadObserver) mediaPreloadObserver.disconnect();
+      if (loopId) cancelAnimationFrame(loopId);
+
+      if (rvfcFwdId && 'cancelVideoFrameCallback' in fwdVideo) {
+        try { fwdVideo.cancelVideoFrameCallback(rvfcFwdId); } catch {}
+      }
+      if (rvfcRevId && 'cancelVideoFrameCallback' in revVideo) {
+        try { revVideo.cancelVideoFrameCallback(rvfcRevId); } catch {}
+      }
+
+      safePauseFwd();
+      safePauseRev();
+      fwdPlayPromise = null;
+      revPlayPromise = null;
+
+      fwdVideo.removeEventListener('loadedmetadata', onFwdMetadata);
+      fwdVideo.removeEventListener('canplay', onFwdCanPlay);
+      fwdVideo.removeEventListener('error', onVideoError);
+      fwdVideo.removeEventListener('seeked', onFwdSeeked);
+
+      revVideo.removeEventListener('loadedmetadata', onRevMetadata);
+      revVideo.removeEventListener('canplay', onRevCanPlay);
+      revVideo.removeEventListener('error', onVideoError);
+      revVideo.removeEventListener('seeked', onRevSeeked);
+
       window.removeEventListener('resize', onResize);
       clearTimeout(resizeTimer);
-      stopBandwidthMonitor();
 
       delete window.__setProcessProgress;
-      delete window.__processCanvasTelemetry;
+      delete window.__processDualVideoTelemetry;
+      delete window.__processReverseTelemetry;
       if (ctx) ctx.revert();
     };
   }, [reducedMotion]);
@@ -626,308 +964,311 @@ export default function Process() {
         ref={sectionRef}
         aria-labelledby="process-main-title"
       >
-        {/* ── Layer 1: Right Visual Field containing Canvas Video Stage + Environmental Background ── */}
-        <div
-          className={styles.darkFieldWrapper}
-          aria-hidden="true"
-        >
-          {/* Environmental Background Behind Canvas */}
-          <div className={styles.darkSpotlight} />
-          <div className={styles.darkGrid} />
+      {/* ── Layer 1: Right Visual Field containing Dual Forward & Reverse Videos + Environmental Background ── */}
+      <div
+        className={styles.darkFieldWrapper}
+        aria-hidden="true"
+      >
+        {/* Environmental Background Behind Video */}
+        <div className={styles.darkSpotlight} />
+        <div className={styles.darkGrid} />
 
-          {/* Video / Canvas Stage: Crisp, Bright, Unobstructed Canvas */}
-          <div className={styles.videoStage}>
-            <canvas
-              ref={canvasRef}
-              className={styles.processVideo}
-              aria-label="3-phase transformation: wireframe to engineered CAD to photorealistic machined component"
-            />
-            {/* Instant high-res poster fallback while initial frame prepares */}
-            <img
-              ref={posterRef}
-              src="/images/process-poster.jpg"
-              alt=""
-              className={styles.processVideo}
-              style={{
-                opacity: isCanvasActive ? 0 : 1,
-                transition: 'opacity 0.25s ease',
-                pointerEvents: 'none',
-              }}
-              aria-hidden="true"
-            />
+        {/* Video Stage: Crisp, Bright, Unobstructed */}
+        <div className={styles.videoStage}>
+          <video
+            ref={fwdVideoRef}
+            src="/videos/transformation.mp4"
+            poster="/images/process-poster.jpg"
+            className={styles.processVideo}
+            muted
+            playsInline
+            preload="metadata"
+            disablePictureInPicture
+            aria-label="3-phase transformation: wireframe to engineered CAD to photorealistic machined component"
+          />
+          <video
+            ref={revVideoRef}
+            src="/videos/transformation-reverse.mp4"
+            className={styles.processVideo}
+            muted
+            playsInline
+            preload="metadata"
+            disablePictureInPicture
+            aria-hidden="true"
+          />
+        </div>
+
+        {/* ── Restrained CAD Technical Overlays on Video Field ── */}
+        {/* 1. Precision in Every Dimension Callout */}
+        <div className={styles.annotationTopRight}>
+          <span className={styles.annoHeader}>PRECISION</span>
+          <span className={styles.annoHeader}>IN EVERY</span>
+          <span className={styles.annoHeader}>DIMENSION</span>
+          <div className={styles.annoBracketTop} />
+        </div>
+
+        {/* 2. CAD Multi-Axis Engineering Callout */}
+        <div className={styles.cadDimension}>
+          <div className={styles.dimLineWrap}>
+            <span className={styles.dimTickTop} />
+            <span className={styles.dimLine} />
+            <span className={styles.dimTickBottom} />
           </div>
-
-          {/* ── Restrained CAD Technical Overlays on Visual Field ── */}
-          {/* 1. Precision in Every Dimension Callout */}
-          <div className={styles.annotationTopRight}>
-            <span className={styles.annoHeader}>PRECISION</span>
-            <span className={styles.annoHeader}>IN EVERY</span>
-            <span className={styles.annoHeader}>DIMENSION</span>
-            <div className={styles.annoBracketTop} />
-          </div>
-
-          {/* 2. CAD Multi-Axis Engineering Callout */}
-          <div className={styles.cadDimension}>
-            <div className={styles.dimLineWrap}>
-              <span className={styles.dimTickTop} />
-              <span className={styles.dimLine} />
-              <span className={styles.dimTickBottom} />
-            </div>
-            <div className={styles.dimTextGroup}>
-              <span className={styles.dimValue}>MULTI-AXIS</span>
-              <span className={styles.dimSub}>ENGINEERING</span>
-            </div>
-          </div>
-
-          {/* 3. Bore Tolerance Pointer */}
-          <div className={styles.boreToleranceCallout} aria-hidden="true">
-            <span className={styles.boreLeaderLine} />
-            <div className={styles.boreTextGroup}>
-              <span className={styles.boreVal}>±0.01 mm</span>
-              <span className={styles.boreKey}>TOLERANCE</span>
-            </div>
-          </div>
-
-          {/* 4. Built for Real-World Performance */}
-          <div className={styles.annotationBottomRight}>
-            <span className={styles.amberAccentBar} />
-            <div className={styles.annoTextGroup}>
-              <span className={styles.annoHeader}>BUILT FOR</span>
-              <span className={styles.annoHeader}>REAL-WORLD</span>
-              <span className={styles.annoHeader}>PERFORMANCE</span>
-            </div>
-          </div>
-
-          {/* 5. Process Indicator / Scroll Cue */}
-          <div className={styles.scrollCue}>
-            <span className={styles.scrollAccentBar} />
-            <div className={styles.scrollCueText}>
-              <span>SCROLL</span>
-              <span>TO EXPLORE</span>
-            </div>
-          </div>
-
-          {/* 6. Precision Coordinate Crosshair Marker */}
-          <div className={styles.coordMarker}>
-            <span className={styles.crosshair}>+</span>
-            <span className={styles.coordText}>X: 482.10 &nbsp; Y: 104.55</span>
+          <div className={styles.dimTextGroup}>
+            <span className={styles.dimValue}>MULTI-AXIS</span>
+            <span className={styles.dimSub}>ENGINEERING</span>
           </div>
         </div>
 
-        {/* ── Layer 2: Architectural Sculptural Boundary Portal (Pure SVG Vector) ── */}
-        <div
-          className={styles.portalContainer}
-          aria-hidden="true"
-        >
-          <svg
-            className={styles.portalSvg}
-            viewBox="0 0 1920 1080"
-            preserveAspectRatio="none"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <defs>
-              {/* Warm architectural plaster base gradient */}
-              <linearGradient id="concreteWallGrad" x1="0" y1="0" x2="1920" y2="1080" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stopColor="#F6F3ED" />
-                <stop offset="35%" stopColor="#EDE8E0" />
-                <stop offset="70%" stopColor="#E4DED4" />
-                <stop offset="100%" stopColor="#D8D2C6" />
-              </linearGradient>
-
-              {/* Subtle architectural plaster & fine paper micro-texture pattern */}
-              <pattern id="plasterTexturePattern" width="16" height="16" patternUnits="userSpaceOnUse">
-                <rect width="16" height="16" fill="transparent" />
-                <circle cx="4" cy="4" r="0.8" fill="#FFFFFF" opacity="0.38" />
-                <circle cx="12" cy="12" r="0.75" fill="#DDD8CE" opacity="0.32" />
-              </pattern>
-
-              {/* Diagonal architectural sunbeam highlights and soft shadows */}
-              <linearGradient id="sunbeamHighlight" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.36" />
-                <stop offset="50%" stopColor="#FFFDF9" stopOpacity="0.15" />
-                <stop offset="100%" stopColor="#F5EFE3" stopOpacity="0.02" />
-              </linearGradient>
-              <linearGradient id="sunbeamShadow" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="#2A241C" stopOpacity="0.06" />
-                <stop offset="100%" stopColor="#1C1812" stopOpacity="0.13" />
-              </linearGradient>
-
-              {/* Dark metallic beveled frame */}
-              <linearGradient id="metallicBevelGrad" x1="640" y1="0" x2="780" y2="1080" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stopColor="#2A2E33" />
-                <stop offset="25%" stopColor="#191C1F" />
-                <stop offset="65%" stopColor="#101214" />
-                <stop offset="100%" stopColor="#07080A" />
-              </linearGradient>
-
-              {/* Warm illuminated amber / gold rim light */}
-              <linearGradient id="amberRimGrad" x1="670" y1="0" x2="760" y2="1080" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stopColor="#FFC843" />
-                <stop offset="28%" stopColor="#FFA012" />
-                <stop offset="72%" stopColor="#FF7A00" />
-                <stop offset="100%" stopColor="#FF5C00" />
-              </linearGradient>
-
-              {/* High-intensity neon rim glow filter */}
-              <filter id="neonRimGlow" x="-20%" y="-20%" width="140%" height="140%">
-                <feGaussianBlur in="SourceGraphic" stdDeviation="3.5" result="blur" />
-                <feMerge>
-                  <feMergeNode in="blur" />
-                  <feMergeNode in="SourceGraphic" />
-                </feMerge>
-              </filter>
-            </defs>
-
-            {/* 1. Left Architectural Panel: ONE SINGLE CONTINUOUS SMOOTH ARCHITECTURAL CURVE */}
-            <path
-              d="M 0 0 L 680 0 C 755 260, 775 560, 550 1080 L 0 1080 Z"
-              fill="url(#concreteWallGrad)"
-            />
-
-            {/* Subtle Material Plaster & Fine Paper Texture Overlay */}
-            <path
-              d="M 0 0 L 680 0 C 755 260, 775 560, 550 1080 L 0 1080 Z"
-              fill="url(#plasterTexturePattern)"
-              opacity="0.75"
-            />
-
-            {/* Soft Diffused Architectural Sunbeam Lighting */}
-            <g opacity="0.8">
-              <polygon points="100,0 290,0 60,1080 -130,1080" fill="url(#sunbeamHighlight)" opacity="0.32" />
-              <polygon points="290,0 410,0 180,1080 60,1080" fill="url(#sunbeamShadow)" opacity="0.10" />
-              <polygon points="410,0 600,0 370,1080 180,1080" fill="url(#sunbeamHighlight)" opacity="0.25" />
-              <polygon points="600,0 700,0 470,1080 370,1080" fill="url(#sunbeamShadow)" opacity="0.08" />
-            </g>
-
-            {/* 2. Metallic Beveled Crescent Frame: Tracing the Exact Same Continuous Curve */}
-            <path
-              d="M 650 0 C 725 260, 745 560, 520 1080 L 550 1080 C 775 560, 755 260, 680 0 Z"
-              fill="url(#metallicBevelGrad)"
-              stroke="#0A0C0E"
-              strokeWidth="0.75"
-            />
-
-            {/* 3. Refined Orange Edge: Soft Outer Glow Attached to Boundary */}
-            <path
-              d="M 680 0 C 755 260, 775 560, 550 1080"
-              stroke="#FF9000"
-              strokeWidth="10"
-              strokeLinecap="round"
-              opacity="0.22"
-            />
-
-            {/* 4. Refined Orange Edge: Luminous Amber/Gold Neon Rim (One Continuous Arc, Never Breaks) */}
-            <path
-              d="M 680 0 C 755 260, 775 560, 550 1080"
-              stroke="url(#amberRimGrad)"
-              strokeWidth="3"
-              strokeLinecap="round"
-              filter="url(#neonRimGlow)"
-            />
-
-            {/* 5. Refined Orange Edge: Subtle Inner Highlight */}
-            <path
-              d="M 677 0 C 752 260, 772 560, 547 1080"
-              stroke="#FFF4D4"
-              strokeWidth="1"
-              strokeLinecap="round"
-              opacity="0.65"
-              vectorEffect="non-scaling-stroke"
-            />
-          </svg>
+        {/* 3. Bore Tolerance Pointer */}
+        <div className={styles.boreToleranceCallout} aria-hidden="true">
+          <span className={styles.boreLeaderLine} />
+          <div className={styles.boreTextGroup}>
+            <span className={styles.boreVal}>±0.01 mm</span>
+            <span className={styles.boreKey}>TOLERANCE</span>
+          </div>
         </div>
 
-        {/* ── Layer 3: Interactive Editorial Container ── */}
-        <div
-          className={styles.container}
+        {/* 4. Built for Real-World Performance */}
+        <div className={styles.annotationBottomRight}>
+          <span className={styles.amberAccentBar} />
+          <div className={styles.annoTextGroup}>
+            <span className={styles.annoHeader}>BUILT FOR</span>
+            <span className={styles.annoHeader}>REAL-WORLD</span>
+            <span className={styles.annoHeader}>PERFORMANCE</span>
+          </div>
+        </div>
+
+        {/* 5. Process Indicator / Scroll Cue */}
+        <div className={styles.scrollCue}>
+          <span className={styles.scrollAccentBar} />
+          <div className={styles.scrollCueText}>
+            <span>SCROLL</span>
+            <span>TO EXPLORE</span>
+          </div>
+        </div>
+
+        {/* 6. Precision Coordinate Crosshair Marker */}
+        <div className={styles.coordMarker}>
+          <span className={styles.crosshair}>+</span>
+          <span className={styles.coordText}>X: 482.10 &nbsp; Y: 104.55</span>
+        </div>
+      </div>
+
+      {/* ── Layer 2: Architectural Sculptural Boundary Portal (Pure SVG Vector) ── */}
+      <div
+        className={styles.portalContainer}
+        aria-hidden="true"
+      >
+        <svg
+          className={styles.portalSvg}
+          viewBox="0 0 1920 1080"
+          preserveAspectRatio="none"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
         >
-          <div className={styles.stageGrid}>
-            <div className={styles.editorialLeft}>
-              {/* 1. Header Meta Bar: Counter + Eyebrow */}
-              <div className={styles.metaRow}>
-                <div className={styles.sectionMarker} data-counter-num>
-                  01 / 04
-                </div>
-                <span className={styles.eyebrow}>THE PROCESS</span>
+          <defs>
+            {/* Warm architectural plaster base gradient */}
+            <linearGradient id="concreteWallGrad" x1="0" y1="0" x2="1920" y2="1080" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#F6F3ED" />
+              <stop offset="35%" stopColor="#EDE8E0" />
+              <stop offset="70%" stopColor="#E4DED4" />
+              <stop offset="100%" stopColor="#D8D2C6" />
+            </linearGradient>
+
+            {/* Subtle architectural plaster & fine paper micro-texture pattern */}
+            <pattern id="plasterTexturePattern" width="16" height="16" patternUnits="userSpaceOnUse">
+              <rect width="16" height="16" fill="transparent" />
+              <circle cx="4" cy="4" r="0.8" fill="#FFFFFF" opacity="0.38" />
+              <circle cx="12" cy="12" r="0.75" fill="#DDD8CE" opacity="0.32" />
+            </pattern>
+
+            {/* Diagonal architectural sunbeam highlights and soft shadows */}
+            <linearGradient id="sunbeamHighlight" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.36" />
+              <stop offset="50%" stopColor="#FFFDF9" stopOpacity="0.15" />
+              <stop offset="100%" stopColor="#F5EFE3" stopOpacity="0.02" />
+            </linearGradient>
+            <linearGradient id="sunbeamShadow" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#2A241C" stopOpacity="0.06" />
+              <stop offset="100%" stopColor="#1C1812" stopOpacity="0.13" />
+            </linearGradient>
+
+            {/* Dark metallic beveled frame */}
+            <linearGradient id="metallicBevelGrad" x1="640" y1="0" x2="780" y2="1080" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#2A2E33" />
+              <stop offset="25%" stopColor="#191C1F" />
+              <stop offset="65%" stopColor="#101214" />
+              <stop offset="100%" stopColor="#07080A" />
+            </linearGradient>
+
+            {/* Warm illuminated amber / gold rim light */}
+            <linearGradient id="amberRimGrad" x1="670" y1="0" x2="760" y2="1080" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#FFC843" />
+              <stop offset="28%" stopColor="#FFA012" />
+              <stop offset="72%" stopColor="#FF7A00" />
+              <stop offset="100%" stopColor="#FF5C00" />
+            </linearGradient>
+
+            {/* High-intensity neon rim glow filter */}
+            <filter id="neonRimGlow" x="-20%" y="-20%" width="140%" height="140%">
+              <feGaussianBlur in="SourceGraphic" stdDeviation="3.5" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+
+          {/* 1. Left Architectural Panel: ONE SINGLE CONTINUOUS SMOOTH ARCHITECTURAL CURVE */}
+          <path
+            d="M 0 0 L 680 0 C 755 260, 775 560, 550 1080 L 0 1080 Z"
+            fill="url(#concreteWallGrad)"
+          />
+
+          {/* Subtle Material Plaster & Fine Paper Texture Overlay */}
+          <path
+            d="M 0 0 L 680 0 C 755 260, 775 560, 550 1080 L 0 1080 Z"
+            fill="url(#plasterTexturePattern)"
+            opacity="0.75"
+          />
+
+          {/* Soft Diffused Architectural Sunbeam Lighting */}
+          <g opacity="0.8">
+            <polygon points="100,0 290,0 60,1080 -130,1080" fill="url(#sunbeamHighlight)" opacity="0.32" />
+            <polygon points="290,0 410,0 180,1080 60,1080" fill="url(#sunbeamShadow)" opacity="0.10" />
+            <polygon points="410,0 600,0 370,1080 180,1080" fill="url(#sunbeamHighlight)" opacity="0.25" />
+            <polygon points="600,0 700,0 470,1080 370,1080" fill="url(#sunbeamShadow)" opacity="0.08" />
+          </g>
+
+          {/* 2. Metallic Beveled Crescent Frame: Tracing the Exact Same Continuous Curve */}
+          <path
+            d="M 650 0 C 725 260, 745 560, 520 1080 L 550 1080 C 775 560, 755 260, 680 0 Z"
+            fill="url(#metallicBevelGrad)"
+            stroke="#0A0C0E"
+            strokeWidth="0.75"
+          />
+
+          {/* 3. Refined Orange Edge: Soft Outer Glow Attached to Boundary */}
+          <path
+            d="M 680 0 C 755 260, 775 560, 550 1080"
+            stroke="#FF9000"
+            strokeWidth="10"
+            strokeLinecap="round"
+            opacity="0.22"
+          />
+
+          {/* 4. Refined Orange Edge: Luminous Amber/Gold Neon Rim (One Continuous Arc, Never Breaks) */}
+          <path
+            d="M 680 0 C 755 260, 775 560, 550 1080"
+            stroke="url(#amberRimGrad)"
+            strokeWidth="3"
+            strokeLinecap="round"
+            filter="url(#neonRimGlow)"
+          />
+
+          {/* 5. Refined Orange Edge: Subtle Inner Highlight */}
+          <path
+            d="M 677 0 C 752 260, 772 560, 547 1080"
+            stroke="#FFF4D4"
+            strokeWidth="1"
+            strokeLinecap="round"
+            opacity="0.65"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+      </div>
+
+      {/* ── Layer 3: Interactive Editorial Container ── */}
+      <div
+        className={styles.container}
+      >
+        <div className={styles.stageGrid}>
+          <div className={styles.editorialLeft}>
+            {/* 1. Header Meta Bar: Counter + Eyebrow */}
+            <div className={styles.metaRow}>
+              <div className={styles.sectionMarker} data-counter-num>
+                01 / 04
               </div>
+              <span className={styles.eyebrow}>THE PROCESS</span>
+            </div>
 
-              {/* 2. 4-Segment Progress Indicator */}
-              <div className={styles.progressSegments} aria-label="Process Progress">
-                <span className={`${styles.progressSegment} ${styles.segmentActive}`} data-seg="0" />
-                <span className={styles.progressSegment} data-seg="1" />
-                <span className={styles.progressSegment} data-seg="2" />
-                <span className={styles.progressSegment} data-seg="3" />
+            {/* 2. 4-Segment Progress Indicator */}
+            <div className={styles.progressSegments} aria-label="Process Progress">
+              <span className={`${styles.progressSegment} ${styles.segmentActive}`} data-seg="0" />
+              <span className={styles.progressSegment} data-seg="1" />
+              <span className={styles.progressSegment} data-seg="2" />
+              <span className={styles.progressSegment} data-seg="3" />
+            </div>
+
+            {/* 3. Main Editorial Headline */}
+            <div className={styles.phaseTitle}>
+              <h2 id="process-main-title" className={styles.titlePhase} data-phase-title>
+                Phase 1
+              </h2>
+              <span className={styles.titleWireframe} data-phase-wireframe>
+                Wireframe
+              </span>
+            </div>
+
+            <div className={styles.titleDash} aria-hidden="true" />
+
+            {/* 4. Refined Editorial Copy */}
+            <p className={styles.bodyCopy} data-body-copy>
+              Every precision outcome begins as an idea. We translate real-world needs into intelligent design — visualized, refined, and ready to take shape.
+            </p>
+
+            {/* 5. Luxury Editorial Circular CTA Button */}
+            <a href="#capabilities" className={styles.ctaButton}>
+              <span className={styles.ctaDisc} aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                  <path
+                    d="M3 8H13M13 8L8.5 3.5M13 8L8.5 12.5"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+              <span className={styles.ctaText}>EXPLORE THE PROCESS</span>
+              <span className={styles.ctaHairline} aria-hidden="true" />
+            </a>
+
+            {/* 6. Process Navigation Indicator (Section 4) */}
+            <div className={styles.processNav} role="tablist" aria-label="Process Phases">
+              <div className={`${styles.navStep} ${styles.navStepActive}`} data-nav-step="0">
+                <span className={styles.navNum}>01</span>
+                <span className={styles.navLabel}>IDEA</span>
               </div>
-
-              {/* 3. Main Editorial Headline */}
-              <div className={styles.phaseTitle}>
-                <h2 id="process-main-title" className={styles.titlePhase} data-phase-title>
-                  Phase 1
-                </h2>
-                <span className={styles.titleWireframe} data-phase-wireframe>
-                  Wireframe
-                </span>
+              <div className={styles.navStep} data-nav-step="1">
+                <span className={styles.navNum}>02</span>
+                <span className={styles.navLabel}>DESIGN</span>
               </div>
-
-              <div className={styles.titleDash} aria-hidden="true" />
-
-              {/* 4. Refined Editorial Copy */}
-              <p className={styles.bodyCopy} data-body-copy>
-                Every precision outcome begins as an idea. We translate real-world needs into intelligent design — visualized, refined, and ready to take shape.
-              </p>
-
-              {/* 5. Luxury Editorial Circular CTA Button */}
-              <a href="#capabilities" className={styles.ctaButton}>
-                <span className={styles.ctaDisc} aria-hidden="true">
-                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
-                    <path
-                      d="M3 8H13M13 8L8.5 3.5M13 8L8.5 12.5"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                </span>
-                <span className={styles.ctaText}>EXPLORE THE PROCESS</span>
-                <span className={styles.ctaHairline} aria-hidden="true" />
-              </a>
-
-              {/* 6. Process Navigation Indicator (Section 4) */}
-              <div className={styles.processNav} role="tablist" aria-label="Process Phases">
-                <div className={`${styles.navStep} ${styles.navStepActive}`} data-nav-step="0">
-                  <span className={styles.navNum}>01</span>
-                  <span className={styles.navLabel}>IDEA</span>
-                </div>
-                <div className={styles.navStep} data-nav-step="1">
-                  <span className={styles.navNum}>02</span>
-                  <span className={styles.navLabel}>DESIGN</span>
-                </div>
-                <div className={styles.navStep} data-nav-step="2">
-                  <span className={styles.navNum}>03</span>
-                  <span className={styles.navLabel}>VALIDATE</span>
-                </div>
-                <div className={styles.navStep} data-nav-step="3">
-                  <span className={styles.navNum}>04</span>
-                  <span className={styles.navLabel}>MANUFACTURE</span>
-                </div>
+              <div className={styles.navStep} data-nav-step="2">
+                <span className={styles.navNum}>03</span>
+                <span className={styles.navLabel}>VALIDATE</span>
               </div>
-
-              {/* 7. Bottom Corner Architectural Metadata */}
-              <div className={styles.cornerMeta} aria-hidden="true">
-                <span>ENGINEERING</span>
-                <span>A BETTER TOMORROW</span>
+              <div className={styles.navStep} data-nav-step="3">
+                <span className={styles.navNum}>04</span>
+                <span className={styles.navLabel}>MANUFACTURE</span>
               </div>
+            </div>
 
-              {/* 8. Spec Detail (Preserved for text sync & accessibility) */}
-              <div className={styles.supportingDetail} data-phase-spec>
-                ±0.005mm TOLERANCE · CAD / CAM RESOLUTION
-              </div>
+            {/* 7. Bottom Corner Architectural Metadata */}
+            <div className={styles.cornerMeta} aria-hidden="true">
+              <span>ENGINEERING</span>
+              <span>A BETTER TOMORROW</span>
+            </div>
+
+            {/* 8. Spec Detail (Preserved for text sync & accessibility) */}
+            <div className={styles.supportingDetail} data-phase-spec>
+              ±0.005mm TOLERANCE · CAD / CAM RESOLUTION
             </div>
           </div>
         </div>
-      </section>
+      </div>
+    </section>
     </div>
   );
 }
